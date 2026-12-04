@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { COUNTRIES, PROTOCOL_FAMILIES, PROVIDERS, PROTOCOLS, TOTAL_COUNTRIES, TOTAL_PROVIDERS, TOTAL_SERVERS, countryByCode, protocolByKey, providerById } from "@/lib/catalog";
 import { FAQ, I18N, LANGS, t, type Lang } from "@/lib/i18n";
+import { APP_VERSION_LABEL } from "@/lib/version";
 import { daysLeft, detectConfigLink, generateAccount, uid, type ChannelMessage, type ChannelSource, type HistoryEntry, type SavedAccount, type SendEntry, type Space } from "@/lib/accounts";
 
 // ---------- persistance locale (navigateur) ----------
@@ -595,7 +596,7 @@ export default function Home() {
         )}
       </main>
       <footer className="foot">
-        <p>© 2026 DARK VPN — DarkKad-vpn · Telegram : @kad777bot</p>
+        <p>© 2026 DARK VPN — DarkKad-vpn · Telegram : @kad777bot · {APP_VERSION_LABEL}</p>
       </footer>
     </div>
   );
