@@ -1,4 +1,5 @@
-/* DarkKad-vpn — Build 5 : refonte mobile.
+/* DarkKad-vpn — Build 6 : bandeau d'expiration discret en bas de « Mes comptes »,
+   Build retiré de l'en-tête, caractères réduits sur téléphone (max-width 640 px).
    Base 15 px, titres 17 px, secondaire 13 px. En-tête 52 px, état 28 px,
    navigation en bas 56 px. Le fixe en haut ne dépasse plus ~80 px. */
 :root { --bg: #0b1020; --panel: #151b33; --panel2: #1c2447; --text: #eef1ff; --muted: #aab3d6; --accent: #22d3ee; --accent2: #a78bfa; --danger: #f87171; --warn: #fbbf24; --ok: #34d399; --border: #2a3358; --nav-h: 56px; }
@@ -69,9 +70,12 @@ summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .row button, .row input { width: auto; margin: 0; }
 .row input { flex: 1; min-width: 140px; }
 .box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 10px 0; }
-.warn { background: #451a03; color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin: 10px 12px calc(var(--nav-h) + 16px); }
+.warn { background: #451a03; color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 12px; margin: 10px 12px calc(var(--nav-h) + 16px); }
 [data-theme="light"] .warn { background: #fef3c7; color: #92400e; }
-.alert { background: #7c2d12; color: #fff; padding: 10px 12px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+/* Bandeau d'expiration discret, en bas de « Mes comptes » : fond neutre, 12 px, pas de gras. */
+.alert { background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 10px; font-weight: 400; font-size: 12px; margin: 10px 0; }
+.note { font-size: 13px; }
+.muted { color: var(--muted); }
 .toast { position: fixed; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px); left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--accent); color: var(--text); padding: 10px 16px; border-radius: 12px; z-index: 50; max-width: 90vw; font-size: 14px; }
 
 /* ---------- Cartes de compte : repliées ~90 px, dépliage au toucher ---------- */
@@ -131,3 +135,37 @@ summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .fileBtn { display: inline-block; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; }
 .subnav { display: flex; gap: 8px; margin: 8px 0; }
 .subnav button { flex: 1; }
+
+/* ---------- Téléphone uniquement (max-width 640 px) : caractères plus petits ----------
+   Le desktop garde ses tailles. Base 14 px, titres de page 16 px,
+   textes secondaires 12 px, petits textes 11 px, marges/paddings réduits. */
+@media (max-width: 640px) {
+  body { font-size: 14px; }
+  .wrap { padding: 10px 10px calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px); }
+  .top { height: 48px; padding: 0 10px; }
+  .top h1 { font-size: 16px; }
+  .statusBar { font-size: 11px; height: 26px; padding: 0 10px; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 14px; }
+  button, select, input { font-size: 14px; }
+  .cta { font-size: 15px; height: 46px; }
+  .chip { font-size: 12px; height: 32px; padding: 0 12px; }
+  label, .field-label { font-size: 12px; }
+  .note { font-size: 12px; }
+  .accCard .card-top .name { font-size: 14px; }
+  .accCard .card-sub, .accCard .detail-line { font-size: 12px; }
+  .msg-src { font-size: 13px; }
+  .msg-text { font-size: 12px; }
+  .msg-time { font-size: 11px; }
+  .msg-note, .hint { font-size: 11px; }
+  .warn, .alert { font-size: 11px; }
+  .foot { font-size: 11px; padding: 16px 10px 6px; }
+  .foot button { font-size: 12px; }
+  .small-btn { font-size: 12px; min-height: 34px; }
+  .pill { font-size: 11px; }
+  .warn-line { font-size: 12px; }
+  .diag-pre { font-size: 12px; }
+  summary { font-size: 13px; }
+  .box, .accCard, .msgCard { padding: 10px; margin: 8px 0; }
+  .modalBox { padding: 16px; }
+}

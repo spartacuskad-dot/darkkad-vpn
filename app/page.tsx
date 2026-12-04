@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { COUNTRIES, PROTOCOL_FAMILIES, PROVIDERS, PROTOCOLS, TOTAL_COUNTRIES, TOTAL_PROVIDERS, TOTAL_SERVERS, countryByCode, protocolByKey, providerById } from "@/lib/catalog";
 import { FAQ, I18N, LANGS, t, type Lang } from "@/lib/i18n";
-import { APP_BUILD, APP_VERSION_LABEL } from "@/lib/version";
+import { APP_VERSION_LABEL } from "@/lib/version";
 import { daysLeft, generateAccount, uid, type ChannelMessage, type ChannelSource, type HistoryEntry, type SavedAccount, type SendEntry, type Space } from "@/lib/accounts";
 
 // ---------- persistance locale (navigateur) ----------
@@ -469,7 +469,7 @@ export default function Home() {
   return (
     <div dir={dir} data-theme={dark ? "dark" : "light"} className="app">
       <header className="top">
-        <h1>🔐 DarkKad-vpn <span className="kad">· Build {APP_BUILD}</span></h1>
+        <h1>🔐 DarkKad-vpn</h1>
         <div className="topBtns">
           <button className="iconBtn" onClick={() => setDark(!dark)} aria-label={dark ? t(lang, "themeLight") : t(lang, "themeDark")}>{dark ? "☀️" : "🌙"}</button>
           <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Langue">
@@ -487,7 +487,7 @@ export default function Home() {
         {tab === "create" && (
           <section>
             <h2>{t(lang, "create")}</h2>
-            <p style={{ fontSize: 13, color: "var(--muted)", margin: "2px 0 0" }}>{TOTAL_PROVIDERS} fournisseurs · {TOTAL_SERVERS} serveurs · {TOTAL_COUNTRIES} pays</p>
+            <p className="note muted" style={{ margin: "2px 0 0" }}>{TOTAL_PROVIDERS} fournisseurs · {TOTAL_SERVERS} serveurs · {TOTAL_COUNTRIES} pays</p>
             <p className="field-label">{t(lang, "provider")}</p>
             <div className="chip-row">{PROVIDERS.map((p) => (
               <button key={p.id} className={providerId === p.id ? "chip active" : "chip"} onClick={() => { setProviderId(p.id); setProtocolKey(p.protocols[0]); setServerHost(""); }}>
@@ -539,20 +539,17 @@ export default function Home() {
         {tab === "accounts" && (
           <section>
             <h2>📋 {t(lang, "myAccounts")}</h2>
-            {expiring.length > 0 && (
-              <div className="alert">⚠️ {expiring.length} {t(lang, "expiringSoon")} : {expiring.map((a) => `${a.provider} ${a.country}`).join(", ")}.</div>
-            )}
             <div className="box">
               <b>⬇ {t(lang, "exportAll")}</b>
-              <p style={{ fontSize: 13 }}>{t(lang, "exportNote")}</p>
+              <p className="note">{t(lang, "exportNote")}</p>
               <button onClick={() => exportAccounts(accounts, "darkkad-mes-comptes")}>{t(lang, "exportAll")} (.txt + .json)</button>
             </div>
             <label>🔎 {t(lang, "search")} {t(lang, "myAccounts")}</label>
             <input value={accSearch} onChange={(e) => setAccSearch(e.target.value)} placeholder={t(lang, "search")} />
-            <p style={{ fontSize: 13 }}>{visibleAccounts.length} compte(s) affiché(s) sur {accounts.length}</p>
+            <p className="note">{visibleAccounts.length} compte(s) affiché(s) sur {accounts.length}</p>
             <div className="box">
               <b>🗑 {t(lang, "deleteSel")}</b>
-              <p style={{ fontSize: 13 }}>{selected.length} compte(s) sélectionné(s)</p>
+              <p className="note">{selected.length} compte(s) sélectionné(s)</p>
               <div className="row">
                 <button disabled={selected.length === 0} onClick={() => { if (confirm(`${t(lang, "deleteSel")} (${selected.length}) ?`)) deleteAccountsByIds(selected); }}>{t(lang, "deleteSel")}</button>
                 <select value={groupDelete} onChange={(e) => setGroupDelete(e.target.value)}>
@@ -588,9 +585,12 @@ export default function Home() {
             ))}
             <p className="hint">Touche une carte pour voir ses détails. Les actions secondaires sont cachées tant que la carte est repliée.</p>
             <h3>Historique des envois Telegram</h3>
-            {sends.length === 0 ? <p style={{ fontSize: 13 }}>Aucun envoi pour le moment.</p> : sends.map((s) => (
-              <p key={s.id} style={{ fontSize: 13 }}>{fmtDateTime(s.sentAt)} — {s.accountLabel} → {s.destination} — {s.method} — {s.ok ? "✓ Envoyé" : "✗ Échec"}</p>
+            {sends.length === 0 ? <p className="note">Aucun envoi pour le moment.</p> : sends.map((s) => (
+              <p key={s.id} className="note">{fmtDateTime(s.sentAt)} — {s.accountLabel} → {s.destination} — {s.method} — {s.ok ? "✓ Envoyé" : "✗ Échec"}</p>
             ))}
+            {expiring.length > 0 && (
+              <p className="alert">🟡 {expiring.length} {t(lang, "expiringSoon")} : {expiring.map((a) => `${a.provider} ${a.country}`).join(", ")}.</p>
+            )}
           </section>
         )}
 
@@ -643,7 +643,7 @@ export default function Home() {
               </div>
             )}
             <input value={spaceSearch} onChange={(e) => setSpaceSearch(e.target.value)} placeholder={t(lang, "search")} />
-            <p style={{ fontSize: 13 }}>{spaceVisible.length} compte(s) dans cet espace.</p>
+            <p className="note">{spaceVisible.length} compte(s) dans cet espace.</p>
             {spaceVisible.length === 0 ? <p>Aucun compte dans cet espace.</p> : spaceVisible.map((a) => (
               <AccountCard key={a.id} acc={a} lang={lang} spaces={spaces} selected={false}
                 showPass={!!showPass[a.id]}
@@ -661,20 +661,20 @@ export default function Home() {
           <section>
             <h2>📨 {t(lang, "canal")} — {settings.channelName}</h2>
             <p className="msg-note">{t(lang, "canalNoteShort")} <button className="small-btn" onClick={() => setCanalNoteOpen(!canalNoteOpen)}>{canalNoteOpen ? t(lang, "reduce") : t(lang, "learnMore")}</button></p>
-            {canalNoteOpen && <p style={{ fontSize: 13 }}>⚠️ Limite honnête de Telegram : un bot ne peut pas relire l'ancien historique d'un canal. Les messages écrits avant — comme les « test MesconfigsKad » — ne peuvent pas être récupérés par le bot. Seuls les nouveaux messages postés dans le canal à partir de maintenant, et reçus par le bot, apparaissent ici (Telegram ne garde ces mises à jour qu'environ 24 h : actualise régulièrement). Pour tout retrouver de façon complète et fiable, « Mes comptes » et l'historique des envois restent la source de référence.</p>}
+            {canalNoteOpen && <p className="note">⚠️ Limite honnête de Telegram : un bot ne peut pas relire l'ancien historique d'un canal. Les messages écrits avant — comme les « test MesconfigsKad » — ne peuvent pas être récupérés par le bot. Seuls les nouveaux messages postés dans le canal à partir de maintenant, et reçus par le bot, apparaissent ici (Telegram ne garde ces mises à jour qu'environ 24 h : actualise régulièrement). Pour tout retrouver de façon complète et fiable, « Mes comptes » et l'historique des envois restent la source de référence.</p>}
             <div className="row">
               <button className="primary" onClick={refreshCanal}>{t(lang, "refresh")}</button>
               <button onClick={() => { if (confirm("Supprimer TOUS les messages du Canal ? Seule la copie dans l'application est supprimée.")) setCanal([]); }}>{t(lang, "deleteAll")} ({canal.length})</button>
               <button disabled={canalSel.length === 0} onClick={() => { if (confirm(`Supprimer ${canalSel.length} message(s) sélectionné(s) ?`)) { setCanal((prev) => prev.filter((m) => !canalSel.includes(m.id))); setCanalSel([]); } }}>{t(lang, "deleteSel")} ({canalSel.length})</button>
             </div>
-            {canalMsg && <p style={{ fontSize: 13 }}>{canalMsg}</p>}
+            {canalMsg && <p className="note">{canalMsg}</p>}
             <h3>{t(lang, "sources")}</h3>
-            <p style={{ fontSize: 13 }}>MesconfigsKad est la source par défaut. Pour ajouter un autre échange que tu suis, ajoute d'abord @kad777bot dedans (administrateur dans un canal, membre ou administrateur dans un groupe), puis ajoute la source ici et teste-la.</p>
+            <p className="note">MesconfigsKad est la source par défaut. Pour ajouter un autre échange que tu suis, ajoute d'abord @kad777bot dedans (administrateur dans un canal, membre ou administrateur dans un groupe), puis ajoute la source ici et teste-la.</p>
             <div className="box">
               <b>➕ {t(lang, "addSource")}</b>
               <input value={newSourceName} onChange={(e) => setNewSourceName(e.target.value)} placeholder={t(lang, "sourceName")} />
               <input value={newSourceId} onChange={(e) => setNewSourceId(e.target.value)} placeholder={t(lang, "sourceId")} />
-              <p style={{ fontSize: 13 }}>{t(lang, "sourceIdHint")}</p>
+              <p className="note">{t(lang, "sourceIdHint")}</p>
               <button onClick={async () => {
                 if (!newSourceName.trim() || !newSourceId.trim()) return;
                 const s: ChannelSource = { id: uid(), name: newSourceName.trim(), chatId: newSourceId.trim(), isDefault: false, enabled: true, createdAt: Date.now() };
@@ -687,7 +687,7 @@ export default function Home() {
               }}>{t(lang, "addSource")}</button>
             </div>
             {[{ id: "default", name: settings.channelName, chatId: settings.chatId, isDefault: true, enabled: true, createdAt: 0 }, ...sources].map((s) => (
-              <p key={s.id} style={{ fontSize: 13 }}>🟢 {s.name} {s.isDefault ? "(Par défaut)" : ""} — {canal.filter((m) => (s.isDefault ? m.sourceId === "default" || m.sourceName === s.name : m.sourceId === s.id)).length} élément(s)
+              <p key={s.id} className="note">🟢 {s.name} {s.isDefault ? "(Par défaut)" : ""} — {canal.filter((m) => (s.isDefault ? m.sourceId === "default" || m.sourceName === s.name : m.sourceId === s.id)).length} élément(s)
                 {" "}<button className="small-btn" onClick={async () => {
                   try {
                     const r = await fetch("/api/sources/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: s.chatId }) });
@@ -709,7 +709,7 @@ export default function Home() {
               {[{ id: "default", name: settings.channelName }, ...sources].map((s) => <button key={s.id} className={canalView === `src:${s.id}` ? "chip active" : "chip"} onClick={() => { setCanalView(`src:${s.id}`); setCanalShown(10); }}>{s.name}</button>)}
             </div>
             <input value={canalSearch} onChange={(e) => { setCanalSearch(e.target.value); setCanalShown(10); }} placeholder={t(lang, "search")} />
-            <p style={{ fontSize: 13 }}>{canalFiltered.length} résultat(s) — {canalPageItems.length} affiché(s)</p>
+            <p className="note">{canalFiltered.length} résultat(s) — {canalPageItems.length} affiché(s)</p>
             {canalPageItems.length === 0 ? <p>Aucun message dans cette sous-page.</p> : canalPageItems.map((m) => {
               const proto = m.configLink ? m.configLink.split("://")[0].toUpperCase() : "";
               const initial = (m.sourceName || "?").trim().charAt(0).toUpperCase() || "?";
@@ -725,7 +725,7 @@ export default function Home() {
                     </div>
                     <p className={open ? "msg-text open" : "msg-text"}>{m.text}</p>
                     {m.configLink && <button className="link-pill" type="button" onClick={(e) => { e.stopPropagation(); copy(m.configLink, t(lang, "linkCopied")); }}>🔗 Lien {proto} — Copier</button>}
-                    {!m.configLink && open && <p style={{ fontSize: 13, color: "var(--muted)" }}>Aucun lien de configuration détecté dans ce message.</p>}
+                    {!m.configLink && open && <p className="note muted">Aucun lien de configuration détecté dans ce message.</p>}
                     {open && (
                       <div className="btn-row" style={{ marginTop: 10 }}>
                         <input type="checkbox" checked={canalSel.includes(m.id)} onChange={() => setCanalSel((prev) => prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id])} onClick={(e) => e.stopPropagation()} aria-label="Sélectionner" style={{ width: "auto", minHeight: "auto", margin: 0 }} />
@@ -753,22 +753,22 @@ export default function Home() {
             <input value={settings.channelName} onChange={(e) => setSettings((s) => ({ ...s, channelName: e.target.value }))} />
             <label>Identifiant du canal</label>
             <input value={settings.chatId} onChange={(e) => setSettings((s) => ({ ...s, chatId: e.target.value }))} placeholder="-100..." />
-            <p style={{ fontSize: 13 }}>{t(lang, "tokenHint")}</p>
-            <p style={{ fontSize: 13 }}>Token du bot : configuré côté serveur par la variable d'environnement <code>TELEGRAM_BOT_TOKEN</code> sur Vercel. Il n'est jamais affiché ici.</p>
+            <p className="note">{t(lang, "tokenHint")}</p>
+            <p className="note">Token du bot : configuré côté serveur par la variable d'environnement <code>TELEGRAM_BOT_TOKEN</code> sur Vercel. Il n'est jamais affiché ici.</p>
             <div className="row">
               <button onClick={() => say("Réglages enregistrés ✓")}>{t(lang, "saveSettings")}</button>
               <button onClick={testConnection}>{t(lang, "testConn")}</button>
             </div>
-            {testResult && <p style={{ fontSize: 13 }}>{testResult}</p>}
+            {testResult && <p className="note">{testResult}</p>}
             <label>{t(lang, "siteToken")}</label>
             <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
-            <p style={{ fontSize: 13 }}>{t(lang, "siteTokenHint")}</p>
+            <p className="note">{t(lang, "siteTokenHint")}</p>
             <div className="row">
               <button onClick={testSiteToken}>{t(lang, "testSiteToken")}</button>
             </div>
-            {siteTokenResult && <p style={{ fontSize: 13 }}>{siteTokenResult}</p>}
+            {siteTokenResult && <p className="note">{siteTokenResult}</p>}
             <label>{t(lang, "pin")}</label>
-            <p style={{ fontSize: 13 }}>{t(lang, "pinHint")}</p>
+            <p className="note">{t(lang, "pinHint")}</p>
             <div className="row">
               <input type="password" inputMode="numeric" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="4 à 8 chiffres" />
               <button onClick={() => { if (/^\d{4,8}$/.test(newPin)) { setPin(newPin); save(K.pin, newPin); say("Code enregistré ✓"); setNewPin(""); } else say("Le code doit avoir 4 à 8 chiffres."); }}>Enregistrer le code</button>
@@ -778,15 +778,15 @@ export default function Home() {
             <div className="box">
               <p style={{ fontSize: 14 }}>{t(lang, "publicIp")} : {publicIp ?? t(lang, "notAvailable")}</p>
               <p style={{ fontSize: 14 }}>{t(lang, "serverDns")} : {serverDns ? serverDns.join(", ") : t(lang, "notAvailable")}</p>
-              <p style={{ fontSize: 13, color: "var(--muted)" }}>C'est l'IP publique et le DNS du serveur Vercel, pas ceux de ton téléphone.</p>
+              <p className="note muted">C'est l'IP publique et le DNS du serveur Vercel, pas ceux de ton téléphone.</p>
             </div>
             <h3>🔍 Autodiagnostic</h3>
             <div className="box">
-              <p style={{ fontSize: 13 }}>Le bouton génère un rapport détaillé de l'application (version, réseau, boutons, compteurs, réglages, erreurs) à coller à Muse ou à une autre IA pour diagnostiquer un problème. Le rapport ne contient aucun secret : ni token, ni mot de passe, ni lien de configuration complet.</p>
+              <p className="note">Le bouton génère un rapport détaillé de l'application (version, réseau, boutons, compteurs, réglages, erreurs) à coller à Muse ou à une autre IA pour diagnostiquer un problème. Le rapport ne contient aucun secret : ni token, ni mot de passe, ni lien de configuration complet.</p>
               <button className="primary" disabled={diagBusy} onClick={openDiag}>{diagBusy ? "Rapport en cours…" : "🔍 Autodiagnostic"}</button>
             </div>
             <h3>💾 {t(lang, "backup")}</h3>
-            <p style={{ fontSize: 13 }}>{t(lang, "backupNote")}</p>
+            <p className="note">{t(lang, "backupNote")}</p>
             <div className="row">
               <button onClick={() => download("darkkad-reglages.json", JSON.stringify({ channelName: settings.channelName, chatId: settings.chatId, sources: sources.map((s) => ({ name: s.name, chatId: s.chatId })), spaces: spaces.map((s) => s.name), lang }, null, 2))}>{t(lang, "backupBtn")}</button>
               <label className="fileBtn">{t(lang, "restoreBtn")}
@@ -837,7 +837,7 @@ export default function Home() {
             <p>Trace des comptes supprimés (sans mot de passe ni lien).</p>
             {history.length > 0 && <button onClick={() => { if (confirm("Vider tout l'historique ?")) setHistory([]); }}>{t(lang, "clearHistory")} ({history.length})</button>}
             {history.length === 0 ? <p>Aucun compte supprimé pour le moment.</p> : history.map((h) => (
-              <p key={h.id} style={{ fontSize: 13 }}>{h.provider} — {h.protocol} — {h.country} • {h.serverHost} — {t(lang, "created")} {fmtDate(h.createdAt)} — {t(lang, "deletedOn")} {fmtDate(h.deletedAt)}</p>
+              <p key={h.id} className="note">{h.provider} — {h.protocol} — {h.country} • {h.serverHost} — {t(lang, "created")} {fmtDate(h.createdAt)} — {t(lang, "deletedOn")} {fmtDate(h.deletedAt)}</p>
             ))}
           </section>
         )}
@@ -847,7 +847,7 @@ export default function Home() {
             <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
             <h2>❓ {t(lang, "faq")}</h2>
             {FAQ[lang].map((f, i) => <details key={i}><summary>{f.q}</summary><p style={{ fontSize: 14 }}>{f.a}</p></details>)}
-            <p style={{ fontSize: 13 }}>Site original : <a href="https://darkvpn.vercel.app/" target="_blank" rel="noreferrer">darkvpn.vercel.app</a> — Bot Telegram : @kad777bot</p>
+            <p className="note">Site original : <a href="https://darkvpn.vercel.app/" target="_blank" rel="noreferrer">darkvpn.vercel.app</a> — Bot Telegram : @kad777bot</p>
           </section>
         )}
       </main>
@@ -867,7 +867,7 @@ export default function Home() {
         <div className="modal" onClick={() => setDiagOpen(false)}>
           <div className="modalBox" onClick={(e) => e.stopPropagation()}>
             <h3>🔍 Autodiagnostic — DarkKad-vpn</h3>
-            <p style={{ fontSize: 13 }}>Copie ce rapport et colle-le à Muse ou à une autre IA pour diagnostiquer l'application. Il ne contient aucun secret.</p>
+            <p className="note">Copie ce rapport et colle-le à Muse ou à une autre IA pour diagnostiquer l'application. Il ne contient aucun secret.</p>
             <pre className="diag-pre">{diagText}</pre>
             <div className="row" style={{ justifyContent: "center" }}>
               <button className="primary" onClick={() => copy(diagText, "Rapport copié ✓")}>📋 Copier le rapport</button>
@@ -932,7 +932,7 @@ function AccountCard(props: {
           <button className="small-btn" onClick={() => props.onDownload(`${acc.provider}-${acc.serverHost}.txt`, acc.config)}>⬇ .txt</button>
         </div>
         <details><summary>🧪 {t(lang, "guidePhone")}</summary>
-          <ol style={{ fontSize: 13 }}>
+          <ol className="note">
             <li>Ouvre NPV Tunnel sur ton téléphone (ou v2rayNG / NekoBox).</li>
             <li>Touche « + » puis « Scanner le QR » (ou « Importer par QR »).</li>
             <li>Scanne le QR de ce compte, puis touche le compte pour te connecter.</li>
@@ -949,7 +949,7 @@ function AccountCard(props: {
           <button className="small-btn" onClick={props.onDuplicate}>📋 {t(lang, "duplicate")}</button>
           <button className="small-btn" onClick={() => props.onPatch({ archived: !acc.archived })}>{acc.archived ? "Désarchiver" : t(lang, "archive")}</button>
           {!confirmDel ? <button className="small-btn" onClick={() => setConfirmDel(true)}>🗑 {t(lang, "delete")}</button>
-            : <span style={{ fontSize: 13 }}>{t(lang, "confirmDeleteAccount")} <button className="small-btn" onClick={props.onDelete}>Oui, supprimer</button> <button className="small-btn" onClick={() => setConfirmDel(false)}>Annuler</button></span>}
+            : <span className="note">{t(lang, "confirmDeleteAccount")} <button className="small-btn" onClick={props.onDelete}>Oui, supprimer</button> <button className="small-btn" onClick={() => setConfirmDel(false)}>Annuler</button></span>}
         </div>
         <label>📁 Déplacer vers un espace</label>
         <div className="btn-row">
@@ -958,9 +958,9 @@ function AccountCard(props: {
               ? <button className="small-btn" key={s.id} onClick={() => props.onPatch({ spaceIds: acc.spaceIds.filter((x) => x !== s.id) })}>✕ Retirer de {s.name}</button>
               : <button className="small-btn" key={s.id} onClick={() => props.onPatch({ spaceIds: [...acc.spaceIds, s.id] })}>📁 Déplacer vers {s.name}</button>
           ))}
-          {props.spaces.length === 0 && <span style={{ fontSize: 13 }}>Aucun espace personnalisé pour le moment.</span>}
+          {props.spaces.length === 0 && <span className="note">Aucun espace personnalisé pour le moment.</span>}
         </div>
-        {acc.testedAt > 0 && <p style={{ fontSize: 13 }}>Testé le {fmtDate(acc.testedAt)}</p>}
+        {acc.testedAt > 0 && <p className="note">Testé le {fmtDate(acc.testedAt)}</p>}
       </div>
     </article>
   );
