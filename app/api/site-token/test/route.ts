@@ -7,10 +7,10 @@ import { NextRequest, NextResponse } from "next/server";
 // contient que le statut et un message, jamais le jeton lui-même.
 // Limite honnête : le propriétaire du site original n'a pas encore
 // expliqué comment son jeton se vérifie (pas d'API publique connue).
-// Ce test vérifie donc seulement que le site répond et accepte (ou non)
-// le jeton en en-tête Authorization. Il ne prouve PAS à lui seul que
-// le jeton permet de créer de vrais comptes : cela dépendra des
-// instructions du propriétaire.
+// Ce test vérifie donc seulement que le site répond. Il ne peut PAS
+// prouver que le jeton est valide : la page publique du site original
+// répond 200 à tout le monde, avec ou sans jeton (vérifié avec un faux
+// jeton). Un vrai test de validité dépendra des instructions du propriétaire.
 const ORIGINAL_SITE = "https://darkvpn.vercel.app/";
 
 export async function POST(req: NextRequest) {
@@ -44,7 +44,12 @@ export async function POST(req: NextRequest) {
       clearTimeout(timer);
     }
     if (res.status === 200) {
-      return NextResponse.json({ ok: true, status: "accepted", message: "Le site original répond et accepte ce jeton (vérification partielle). La création de vrais comptes dépendra des instructions du propriétaire." });
+      // Le site original est une page publique : elle répond 200 à tout
+      // le monde, avec ou sans jeton, sans jamais le vérifier. Un 200 ne
+      // prouve donc PAS que le jeton est valide. Seules les instructions
+      // du propriétaire (quelle adresse appeler, avec ce jeton) permettront
+      // un vrai test.
+      return NextResponse.json({ ok: false, status: "unverified", message: "Le site original répond, mais sa page publique ne vérifie pas les jetons : impossible de confirmer que ce jeton est valide. Seules les instructions du propriétaire permettront un vrai test." });
     }
     if (res.status === 401 || res.status === 403) {
       return NextResponse.json({ ok: false, status: "invalid", message: "Jeton refusé par le site original (accès non autorisé). Vérifie le jeton ou demande un nouveau jeton au propriétaire." });

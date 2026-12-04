@@ -198,7 +198,7 @@ export default function Home() {
     try {
       const res = await fetch("/api/site-token/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken }) });
       const d = await res.json();
-      const key = d.status === "accepted" ? "siteTokenAccepted" : d.status === "invalid" ? "siteTokenInvalid" : d.status === "empty" ? "siteTokenEmpty" : d.status === "invalid_format" ? "siteTokenInvalidFormat" : "siteTokenUnknown";
+      const key = d.status === "unverified" ? "siteTokenUnverified" : d.status === "invalid" ? "siteTokenInvalid" : d.status === "empty" ? "siteTokenEmpty" : d.status === "invalid_format" ? "siteTokenInvalidFormat" : "siteTokenUnknown";
       setSiteTokenResult(t(lang, key));
     } catch { setSiteTokenResult(t(lang, "siteTokenUnknown")); }
   }
