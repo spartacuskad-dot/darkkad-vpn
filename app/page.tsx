@@ -469,7 +469,7 @@ export default function Home() {
   return (
     <div dir={dir} data-theme={dark ? "dark" : "light"} className="app">
       <header className="top">
-        <h1>🔐 DarkKad-vpn</h1>
+        <h1 role="button" tabIndex={0} title="Accueil — Créer" aria-label="Accueil — Créer" style={{ cursor: "pointer" }} onClick={() => { setTab("create"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setTab("create"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}>🔐 DarkKad-vpn</h1>
         <div className="topBtns">
           <button className="iconBtn" onClick={() => setDark(!dark)} aria-label={dark ? t(lang, "themeLight") : t(lang, "themeDark")}>{dark ? "☀️" : "🌙"}</button>
           <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Langue">
