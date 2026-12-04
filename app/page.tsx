@@ -81,6 +81,7 @@ export default function Home() {
   const [siteToken, setSiteToken] = useState("");
   const [newPin, setNewPin] = useState("");
   const [testResult, setTestResult] = useState("");
+  const [siteTokenResult, setSiteTokenResult] = useState("");
 
   const provider = providerById(providerId)!;
   const protocols = PROTOCOLS.filter((p) => provider.protocols.includes(p.key));
@@ -188,6 +189,18 @@ export default function Home() {
       const d = await res.json();
       setTestResult(d.ok ? `✓ Connexion OK : le serveur joint Telegram, token valide et canal accessible. Bot @${d.bot?.username} — ${d.bot?.name}. Canal accessible : ${d.chat?.title} [${d.chat?.type}, id ${d.chat?.id}]. Aucun message de test n'a été posté.` : `✗ ${d.error || "Échec du test."}`);
     } catch { setTestResult("✗ Échec du test : pas de réponse du serveur."); }
+  }
+  // Test du jeton du site original (différent du jeton Telegram du bot).
+  // Le jeton n'est jamais affiché ni enregistré par le test : il est
+  // envoyé au serveur qui le vérifie auprès du site original, puis l'oublie.
+  async function testSiteToken() {
+    setSiteTokenResult(t(lang, "siteTokenTesting"));
+    try {
+      const res = await fetch("/api/site-token/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken }) });
+      const d = await res.json();
+      const key = d.status === "accepted" ? "siteTokenAccepted" : d.status === "invalid" ? "siteTokenInvalid" : d.status === "empty" ? "siteTokenEmpty" : d.status === "invalid_format" ? "siteTokenInvalidFormat" : "siteTokenUnknown";
+      setSiteTokenResult(t(lang, key));
+    } catch { setSiteTokenResult(t(lang, "siteTokenUnknown")); }
   }
 
   async function refreshCanal() {
@@ -560,6 +573,10 @@ export default function Home() {
             <label>{t(lang, "siteToken")}</label>
             <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
             <p>{t(lang, "siteTokenHint")}</p>
+            <div className="row">
+              <button onClick={testSiteToken}>{t(lang, "testSiteToken")}</button>
+            </div>
+            {siteTokenResult && <p>{siteTokenResult}</p>}
             <label>{t(lang, "pin")}</label>
             <p>{t(lang, "pinHint")}</p>
             <div className="row">
