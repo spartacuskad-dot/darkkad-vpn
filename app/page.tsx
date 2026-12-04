@@ -83,6 +83,12 @@ export default function Home() {
   const [testResult, setTestResult] = useState("");
   const [siteTokenResult, setSiteTokenResult] = useState("");
 
+  // --- barre d'état (date, heure, Internet, IP publique, DNS du serveur) ---
+  const [now, setNow] = useState(Date.now());
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [publicIp, setPublicIp] = useState<string | null>(null);
+  const [serverDns, setServerDns] = useState<string[] | null>(null);
+
   const provider = providerById(providerId)!;
   const protocols = PROTOCOLS.filter((p) => provider.protocols.includes(p.key));
   const protocol = protocolByKey(protocolKey) || protocols[0];
@@ -120,6 +126,42 @@ export default function Home() {
       QRCode.toDataURL(result.link, { width: 640, margin: 1 }).then(setQr).catch(() => setQr(""));
     } else setQr("");
   }, [result]);
+
+  // Horloge de la barre d'état : mise à jour chaque seconde.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  // État Internet : vrai test (fetch /api/version, délai 5 s) toutes les 10 s,
+  // combiné à navigator.onLine. L'IP publique et le DNS du serveur sont lus
+  // une fois au chargement via /api/network (l'IP locale et les DNS de
+  // l'utilisateur ne sont pas lisibles par un navigateur).
+  useEffect(() => {
+    let cancelled = false;
+    async function checkOnline() {
+      if (!navigator.onLine) { if (!cancelled) setOnline(false); return; }
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const res = await fetch("/api/version", { signal: ctrl.signal, cache: "no-store" });
+        clearTimeout(timer);
+        if (!cancelled) setOnline(res.ok);
+      } catch { if (!cancelled) setOnline(false); }
+    }
+    async function loadNetwork() {
+      try {
+        const res = await fetch("/api/network", { cache: "no-store" });
+        const d = await res.json();
+        if (!cancelled && d.ok) {
+          setPublicIp(typeof d.ip === "string" && d.ip ? d.ip : null);
+          setServerDns(Array.isArray(d.dnsServers) && d.dnsServers.length ? d.dnsServers : null);
+        }
+      } catch { /* IP / DNS affichés « non disponible » */ }
+    }
+    checkOnline(); loadNetwork();
+    const id = setInterval(checkOnline, 10000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, []);
 
   function say(msg: string) { setToast(msg); setTimeout(() => setToast(""), 3500); }
   async function copy(text: string, msg: string) {
@@ -292,6 +334,12 @@ export default function Home() {
           </select>
         </div>
       </header>
+      <div className="statusBar">
+        <span>{new Date(now).toLocaleString(lang === "ar" ? "ar" : lang === "de" ? "de-DE" : lang === "en" ? "en-GB" : "fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+        <span className={online === false ? "dotOff" : "dotOn"}>● {online === null ? t(lang, "statusChecking") : online ? t(lang, "statusOnline") : t(lang, "statusOffline")}</span>
+        <span>{t(lang, "publicIp")} : {publicIp ?? t(lang, "notAvailable")}</span>
+        <span>{t(lang, "serverDns")} : {serverDns ? serverDns.join(", ") : t(lang, "notAvailable")}</span>
+      </div>
       <nav className="nav">{nav.map((n) => <button key={n.id} className={tab === n.id ? "active" : ""} onClick={() => setTab(n.id)}>{n.label}</button>)}</nav>
       {toast && <div className="toast">{toast}</div>}
       <main className="wrap">

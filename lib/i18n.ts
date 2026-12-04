@@ -58,6 +58,8 @@ const fr: Dict = {
   expiringSoon: "compte(s) expire(nt) dans 3 jours ou moins",
   favServers: "Serveurs favoris", guidePhone: "Guide de test sur téléphone",
   username: "Utilisateur", password: "Mot de passe",
+  statusOnline: "En ligne", statusOffline: "Hors ligne", statusChecking: "Vérification…",
+  publicIp: "IP publique", serverDns: "DNS du serveur", notAvailable: "non disponible",
 };
 const en: Dict = {
   tagline: "Free SSH, V2Ray, Trojan, Shadowsocks, WireGuard and OpenVPN accounts, no sign-up.",
@@ -107,6 +109,8 @@ const en: Dict = {
   expiringSoon: "account(s) expire within 3 days or less",
   favServers: "Favorite servers", guidePhone: "Phone test guide",
   username: "Username", password: "Password",
+  statusOnline: "Online", statusOffline: "Offline", statusChecking: "Checking…",
+  publicIp: "Public IP", serverDns: "Server DNS", notAvailable: "not available",
 };
 const de: Dict = {
   tagline: "Kostenlose SSH-, V2Ray-, Trojan-, Shadowsocks-, WireGuard- und OpenVPN-Konten, ohne Anmeldung.",
@@ -156,6 +160,8 @@ const de: Dict = {
   expiringSoon: "Konto/Konten läuft/laufen in 3 Tagen oder weniger ab",
   favServers: "Lieblingsserver", guidePhone: "Testanleitung fürs Handy",
   username: "Benutzername", password: "Passwort",
+  statusOnline: "Online", statusOffline: "Offline", statusChecking: "Prüfung…",
+  publicIp: "Öffentliche IP", serverDns: "Server-DNS", notAvailable: "nicht verfügbar",
 };
 const ar: Dict = {
   tagline: "حسابات VPN مجانية SSH وV2Ray وTrojan وShadowsocks وWireGuard وOpenVPN، بدون تسجيل.",
@@ -205,6 +211,8 @@ const ar: Dict = {
   expiringSoon: "حساب (حسابات) ينتهي خلال 3 أيام أو أقل",
   favServers: "الخوادم المفضلة", guidePhone: "دليل الاختبار على الهاتف",
   username: "اسم المستخدم", password: "كلمة المرور",
+  statusOnline: "متصل", statusOffline: "غير متصل", statusChecking: "جارٍ التحقق…",
+  publicIp: "IP العام", serverDns: "DNS الخادم", notAvailable: "غير متوفر",
 };
 export const I18N: Record<Lang, Dict> = { fr, en, de, ar };
 export function t(lang: Lang, key: string): string {

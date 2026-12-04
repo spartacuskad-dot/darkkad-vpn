@@ -37,6 +37,10 @@ button.primary, .primary { background: linear-gradient(135deg, var(--accent), va
 .modalBox { background: var(--panel); border-radius: 16px; padding: 20px; max-width: 700px; width: 100%; text-align: center; }
 .modalBox img { max-width: 100%; }
 .foot { text-align: center; color: var(--muted); padding: 24px 12px; font-size: 13px; }
+/* Barre d'état discrète : date, heure, Internet, IP publique, DNS du serveur. */
+.statusBar { display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center; padding: 6px 16px; background: var(--panel); color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--border); }
+.statusBar .dotOn { color: var(--ok); font-weight: 700; }
+.statusBar .dotOff { color: var(--danger); font-weight: 700; }
 details { margin: 10px 0; }
 summary { cursor: pointer; font-weight: 600; }
 a { color: var(--accent); }
