@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { COUNTRIES, PROTOCOL_FAMILIES, PROVIDERS, PROTOCOLS, TOTAL_COUNTRIES, TOTAL_PROVIDERS, TOTAL_SERVERS, countryByCode, protocolByKey, providerById } from "@/lib/catalog";
 import { FAQ, I18N, LANGS, t, type Lang } from "@/lib/i18n";
-import { APP_VERSION_LABEL } from "@/lib/version";
-import { daysLeft, detectConfigLink, generateAccount, uid, type ChannelMessage, type ChannelSource, type HistoryEntry, type SavedAccount, type SendEntry, type Space } from "@/lib/accounts";
+import { APP_BUILD, APP_VERSION_LABEL } from "@/lib/version";
+import { daysLeft, generateAccount, uid, type ChannelMessage, type ChannelSource, type HistoryEntry, type SavedAccount, type SendEntry, type Space } from "@/lib/accounts";
 
 // ---------- persistance locale (navigateur) ----------
 // Sans base de données, tout est ici. Avec Vercel Postgres, le
@@ -24,12 +24,16 @@ const K = {
 const fmtDate = (ms: number) => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const fmtDateTime = (ms: number) => new Date(ms).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-type Tab = "create" | "accounts" | "spaces" | "canal" | "stats" | "history" | "settings" | "faq";
+// Navigation basse : 5 rubriques. Statistiques, Historique et FAQ
+// vivent dans Réglages (sous-pages).
+type Tab = "create" | "accounts" | "spaces" | "canal" | "settings";
+type SettingsSub = "main" | "stats" | "history" | "faq";
 
 export default function Home() {
   const [lang, setLang] = useState<Lang>("fr");
   const [dark, setDark] = useState(true);
   const [tab, setTab] = useState<Tab>("create");
+  const [settingsSub, setSettingsSub] = useState<SettingsSub>("main");
   const [accounts, setAccounts] = useState<SavedAccount[]>([]);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -39,6 +43,7 @@ export default function Home() {
   const [favServers, setFavServers] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState("");
+  const [lastErrors, setLastErrors] = useState<{ at: number; msg: string }[]>([]);
 
   // --- création ---
   const [providerId, setProviderId] = useState("sshs8");
@@ -69,12 +74,13 @@ export default function Home() {
   // --- canal ---
   const [canalView, setCanalView] = useState("all");
   const [canalSearch, setCanalSearch] = useState("");
-  const [canalPage, setCanalPage] = useState(1);
+  const [canalShown, setCanalShown] = useState(10);
   const [canalSel, setCanalSel] = useState<number[]>([]);
   const [canalNoteOpen, setCanalNoteOpen] = useState(false);
   const [canalMsg, setCanalMsg] = useState("");
   const [newSourceName, setNewSourceName] = useState("");
   const [newSourceId, setNewSourceId] = useState("");
+  const [openMsgs, setOpenMsgs] = useState<Record<number, boolean>>({});
 
   // --- réglages ---
   const [settings, setSettings] = useState({ channelName: "MesconfigsKad", chatId: "-1005771383158" });
@@ -83,7 +89,12 @@ export default function Home() {
   const [testResult, setTestResult] = useState("");
   const [siteTokenResult, setSiteTokenResult] = useState("");
 
-  // --- barre d'état (date, heure, Internet, IP publique, DNS du serveur) ---
+  // --- autodiagnostic ---
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diagText, setDiagText] = useState("");
+  const [diagBusy, setDiagBusy] = useState(false);
+
+  // --- barre d'état (date, heure, Internet ; IP et DNS vivent dans Réglages) ---
   const [now, setNow] = useState(Date.now());
   const [online, setOnline] = useState<boolean | null>(null);
   const [publicIp, setPublicIp] = useState<string | null>(null);
@@ -98,6 +109,7 @@ export default function Home() {
     if (showFavServers) list = list.filter((s) => favServers.includes(s.host));
     return [...list].sort((a, b) => Number(favServers.includes(b.host)) - Number(favServers.includes(a.host)));
   }, [provider, countryCc, showFavServers, favServers]);
+  const effectiveServer = serverHost || servers[0]?.host || "";
 
   useEffect(() => {
     setLang(load(K.lang, "fr")); setDark(load(K.theme, true));
@@ -164,6 +176,9 @@ export default function Home() {
   }, []);
 
   function say(msg: string) { setToast(msg); setTimeout(() => setToast(""), 3500); }
+  function logError(msg: string) {
+    setLastErrors((prev) => [{ at: Date.now(), msg }, ...prev].slice(0, 5));
+  }
   async function copy(text: string, msg: string) {
     try { await navigator.clipboard.writeText(text); say(msg); }
     catch { say("Copie impossible : sélectionne le texte à la main."); }
@@ -221,16 +236,18 @@ export default function Home() {
       const res = await fetch("/api/telegram/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: settings.chatId, text, accountLabel: `${acc.provider} — ${acc.protocol} (${acc.serverHost})` }) });
       const data = await res.json();
       setSends((prev) => [{ id: Date.now(), accountLabel: `${acc.provider} — ${acc.protocol} (${acc.serverHost})`, destination: settings.chatId, method: "Bot (relais serveur)", ok: Boolean(data.ok), detail: data.ok ? "Envoyé" : (data.error || "Échec"), sentAt: Date.now() }, ...prev]);
+      if (!data.ok) logError(`Envoi par bot refusé : ${data.error || "échec"}`);
       say(data.ok ? `Envoyé automatiquement par le bot dans ${settings.chatId} ✓` : `Échec de l'envoi par bot : ${data.error || ""}`);
-    } catch { say("Échec de l'envoi par bot : pas de réponse du serveur."); }
+    } catch { logError("Envoi par bot : pas de réponse du serveur."); say("Échec de l'envoi par bot : pas de réponse du serveur."); }
   }
   async function testConnection() {
     setTestResult("Test en cours…");
     try {
       const res = await fetch("/api/telegram/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: settings.chatId }) });
       const d = await res.json();
+      if (!d.ok) logError(`Test de connexion Telegram : ${d.error || "échec"}`);
       setTestResult(d.ok ? `✓ Connexion OK : le serveur joint Telegram, token valide et canal accessible. Bot @${d.bot?.username} — ${d.bot?.name}. Canal accessible : ${d.chat?.title} [${d.chat?.type}, id ${d.chat?.id}]. Aucun message de test n'a été posté.` : `✗ ${d.error || "Échec du test."}`);
-    } catch { setTestResult("✗ Échec du test : pas de réponse du serveur."); }
+    } catch { logError("Test de connexion Telegram : pas de réponse du serveur."); setTestResult("✗ Échec du test : pas de réponse du serveur."); }
   }
   // Test du jeton du site original (différent du jeton Telegram du bot).
   // Le jeton n'est jamais affiché ni enregistré par le test : il est
@@ -242,7 +259,7 @@ export default function Home() {
       const d = await res.json();
       const key = d.status === "unverified" ? "siteTokenUnverified" : d.status === "invalid" ? "siteTokenInvalid" : d.status === "empty" ? "siteTokenEmpty" : d.status === "invalid_format" ? "siteTokenInvalidFormat" : "siteTokenUnknown";
       setSiteTokenResult(t(lang, key));
-    } catch { setSiteTokenResult(t(lang, "siteTokenUnknown")); }
+    } catch { logError("Test du jeton du site : pas de réponse du serveur."); setSiteTokenResult(t(lang, "siteTokenUnknown")); }
   }
 
   async function refreshCanal() {
@@ -258,8 +275,8 @@ export default function Home() {
           return merged.sort((a, b) => b.date - a.date);
         });
         setCanalMsg(d.fetched > 0 ? `✓ ${d.fetched} nouveau(x) message(s) du canal récupéré(s) via le relais serveur` : "✓ Aucun nouveau message du canal depuis la dernière lecture.");
-      } else setCanalMsg(`✗ ${d.error || "Lecture impossible : vérifie le token dans les variables d'environnement Vercel."}`);
-    } catch { setCanalMsg("✗ Lecture impossible : pas de réponse du serveur."); }
+      } else { logError(`Lecture du canal : ${d.error || "échec"}`); setCanalMsg(`✗ ${d.error || "Lecture impossible : vérifie le token dans les variables d'environnement Vercel."}`); }
+    } catch { logError("Lecture du canal : pas de réponse du serveur."); setCanalMsg("✗ Lecture impossible : pas de réponse du serveur."); }
   }
 
   const visibleAccounts = useMemo(() => {
@@ -269,6 +286,7 @@ export default function Home() {
   }, [accounts, accSearch]);
 
   const expiring = accounts.filter((a) => !a.archived && daysLeft(a.expiresAt) <= 3);
+  const unreadCount = canal.filter((m) => !m.read).length;
   const canalFiltered = useMemo(() => {
     let list = [...canal];
     const now = new Date(); const startDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -288,8 +306,7 @@ export default function Home() {
     if (q) list = list.filter((m) => m.text.toLowerCase().includes(q) || m.sourceName.toLowerCase().includes(q));
     return list;
   }, [canal, canalView, canalSearch]);
-  const canalPages = Math.max(1, Math.ceil(canalFiltered.length / 10));
-  const canalPageItems = canalFiltered.slice((canalPage - 1) * 10, canalPage * 10);
+  const canalPageItems = canalFiltered.slice(0, canalShown);
 
   const spaceAccounts = useMemo(() => {
     if (spaceView === "all") return accounts;
@@ -311,67 +328,197 @@ export default function Home() {
     return spaceAccounts.filter((a) => [a.provider, a.protocol, a.country, a.serverHost, a.note].join(" ").toLowerCase().includes(q));
   }, [spaceAccounts, spaceSearch]);
 
+  const spaceLabel = (v: string): string => {
+    if (v === "all") return `Tous les comptes (${accounts.length})`;
+    if (v === "fav") return `Favoris (${accounts.filter((a) => a.favorite).length})`;
+    if (v === "totest") return `🧪 ${t(lang, "toTest")} (${accounts.filter((a) => !a.tested).length})`;
+    if (v === "tested") return `✓ ${t(lang, "tested")} (${accounts.filter((a) => a.tested).length})`;
+    if (v === "soon") return `Bientôt expirés (${expiring.length})`;
+    if (v === "expired") return `Expirés (${accounts.filter((a) => a.expiresAt < Date.now()).length})`;
+    if (v === "archived") return `Archives (${accounts.filter((a) => a.archived).length})`;
+    if (v.startsWith("prov:")) return `${v.slice(5)} (${accounts.filter((a) => a.provider === v.slice(5)).length})`;
+    if (v.startsWith("country:")) return `${v.slice(8)} (${accounts.filter((a) => a.country === v.slice(8)).length})`;
+    if (v.startsWith("proto:")) return `${v.slice(6)} (${accounts.filter((a) => a.protocol.includes(v.slice(6))).length})`;
+    if (v.startsWith("space:")) { const s = spaces.find((x) => x.id === v.slice(6)); return s ? `${s.name} (${accounts.filter((a) => a.spaceIds.includes(s.id)).length})` : v; }
+    return v;
+  };
+
+  // ---------- autodiagnostic ----------
+  // Le rapport ne contient JAMAIS de secret : ni token du bot, ni jeton
+  // du site, ni mot de passe, ni lien de configuration complet, ni
+  // identifiant de canal. Seulement des libellés, des états et des compteurs.
+  function localDataSize(): string {
+    let bytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || "";
+        if (k.startsWith("darkkad_")) bytes += (localStorage.getItem(k) || "").length;
+      }
+    } catch { /* stockage illisible */ }
+    return bytes < 1024 ? `${bytes} o` : `${(bytes / 1024).toFixed(1)} Ko`;
+  }
+  async function openDiag() {
+    setDiagBusy(true);
+    let tokenConfigured: boolean | null = null;
+    let serverVersion = "";
+    try {
+      const r = await fetch("/api/settings", { cache: "no-store" });
+      const d = await r.json();
+      tokenConfigured = typeof d.tokenConfigured === "boolean" ? d.tokenConfigured : null;
+    } catch { logError("Autodiagnostic : /api/settings sans réponse."); }
+    try {
+      const r = await fetch("/api/version", { cache: "no-store" });
+      const d = await r.json();
+      serverVersion = d.label || "";
+    } catch { /* la version affichée sert de secours */ }
+    const botAdmin = testResult.startsWith("✓ Connexion OK")
+      ? "oui (dernier test de connexion réussi)"
+      : "non testé (appuie sur « Tester la connexion » dans Réglages)";
+    const btnState = (visible: boolean, enabled: boolean) => `${visible ? "visible" : "masqué"}, ${enabled ? "activé" : "désactivé"}`;
+    const lines: string[] = [];
+    lines.push("# Autodiagnostic — DarkKad-vpn");
+    lines.push("");
+    lines.push(`- Version de l'application : ${APP_VERSION_LABEL}`);
+    lines.push(`- Version du serveur : ${serverVersion || "non lue (même version que l'application)"}`);
+    lines.push(`- Date et heure du rapport : ${new Date().toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}`);
+    lines.push(`- Langue de l'application : ${lang} — Thème : ${dark ? "sombre" : "clair"}`);
+    lines.push("");
+    lines.push("## Réseau");
+    lines.push(`- En ligne : ${online === null ? "vérification en cours" : online ? "oui" : "non"}`);
+    lines.push(`- IP publique : ${publicIp || "non disponible"}`);
+    lines.push(`- DNS du serveur : ${serverDns ? serverDns.join(", ") : "non disponible"}`);
+    lines.push("");
+    lines.push("## Pages et rubriques");
+    const tabs: { id: Tab; label: string; extra?: string }[] = [
+      { id: "create", label: "➕ Créer" }, { id: "accounts", label: "📋 Comptes" },
+      { id: "spaces", label: "📁 Espaces" }, { id: "canal", label: "📨 Canal", extra: `${unreadCount} message(s) non lu(s)` },
+      { id: "settings", label: "⚙️ Réglages" },
+    ];
+    for (const tb of tabs) lines.push(`- ${tb.label} : visible, ${tab === tb.id ? "rubrique active" : "rubrique inactive"}${tb.extra ? ` — ${tb.extra}` : ""}`);
+    lines.push(`- Statistiques : dans Réglages (sous-page, ${settingsSub === "stats" ? "ouverte" : "fermée"})`);
+    lines.push(`- Historique : dans Réglages (sous-page, ${settingsSub === "history" ? "ouverte" : "fermée"})`);
+    lines.push(`- FAQ : dans Réglages (sous-page, ${settingsSub === "faq" ? "ouverte" : "fermée"})`);
+    lines.push("");
+    lines.push("## Boutons et contrôles");
+    lines.push(`- Navigation basse : Créer / Comptes / Espaces / Canal / Réglages — toutes visibles, activées`);
+    lines.push(`- En-tête : thème (${dark ? "sombre, bouton « ☀️ Thème clair »" : "clair, bouton « 🌙 Thème sombre »"}), langue (${lang})`);
+    lines.push(`- Créer — Fournisseurs : ${PROVIDERS.map((p) => p.name).join(", ")} — actif : ${provider.name}`);
+    lines.push(`- Créer — Protocoles : ${protocols.map((p) => p.label).join(", ")} — actif : ${protocol.label}`);
+    lines.push(`- Créer — Continents : Europe, Afrique, Asie, Amérique du Nord, Amérique du Sud, Océanie — actif : ${continent}`);
+    lines.push(`- Créer — Pays (menu déroulant) : ${countryByCode(countryCc)?.name || countryCc} — ${btnState(true, countries.length > 0)}`);
+    lines.push(`- Créer — Serveur (menu déroulant) : ${effectiveServer || "aucun"} — ${btnState(true, servers.length > 0)}`);
+    lines.push(`- Créer — « ★ Serveurs favoris » : ${btnState(true, true)} — filtre ${showFavServers ? "activé" : "désactivé"} (${favServers.length} serveur(s) favori(s))`);
+    lines.push(`- Créer — « Serveur au hasard » : ${btnState(true, true)}`);
+    lines.push(`- Créer — « Créer le compte » : ${btnState(true, servers.length > 0)}`);
+    lines.push(`- Mes comptes — Recherche : ${btnState(true, true)} — texte : ${accSearch ? "« " + accSearch + " »" : "vide"}`);
+    lines.push(`- Mes comptes — « Exporter » (.txt + .json) : ${btnState(true, accounts.length > 0)}`);
+    lines.push(`- Mes comptes — « Supprimer la sélection » : ${btnState(true, selected.length > 0)} (${selected.length} sélectionné(s))`);
+    lines.push(`- Mes comptes — « Supprimer par groupe » : ${btnState(true, !!groupDelete)}`);
+    lines.push(`- Mes comptes — « Supprimer TOUS les comptes » : ${btnState(true, accounts.length > 0)}`);
+    lines.push(`- Mes comptes — Code d'accès : ${pin ? "défini (4 à 8 chiffres, valeur jamais affichée)" : "non défini"} — ${pin && !unlocked ? "comptes verrouillés en attente du code" : "comptes déverrouillés"}`);
+    lines.push(`- Mes comptes — par carte de compte (repliée par défaut) : « Copier », « Envoyer » visibles ; « Favori », « Ça marche », « Ça ne marche pas », « Dupliquer », « Archiver », « Supprimer », « Déplacer vers un espace » visibles après dépliage`);
+    lines.push(`- Espaces — « Créer l'espace » : ${btnState(true, true)} — texte : ${newSpace ? "« " + newSpace + " »" : "vide"}`);
+    lines.push(`- Espaces — « Choisir un espace » (menu déroulant) : ${spaceLabel(spaceView)} — ${btnState(true, true)}`);
+    lines.push(`- Espaces — Recherche : ${btnState(true, true)}`);
+    lines.push(`- Canal — « Actualiser » : ${btnState(true, true)}`);
+    lines.push(`- Canal — « Supprimer TOUS les messages » : ${btnState(true, canal.length > 0)} (${canal.length} message(s))`);
+    lines.push(`- Canal — « Supprimer la sélection » : ${btnState(true, canalSel.length > 0)} (${canalSel.length} sélectionné(s))`);
+    lines.push(`- Canal — « Ajouter une source » : ${btnState(true, true)} — nom : ${newSourceName || "vide"}, identifiant : ${newSourceId ? "saisi (valeur jamais affichée dans ce rapport)" : "vide"}`);
+    lines.push(`- Canal — Filtres (pastilles, une ligne) : actif : ${canalView} — recherche : ${canalSearch || "vide"}`);
+    lines.push(`- Canal — « Charger plus de messages » : ${btnState(true, canalFiltered.length > canalShown)} (${canalPageItems.length} affiché(s) sur ${canalFiltered.length})`);
+    lines.push(`- Réglages — « Enregistrer les réglages » : ${btnState(true, true)}`);
+    lines.push(`- Réglages — « Tester la connexion » : ${btnState(true, true)} — dernier résultat : ${testResult ? "voir ci-dessous (Réglages Telegram)" : "aucun test fait"}`);
+    lines.push(`- Réglages — « Tester le jeton » : ${btnState(true, !!siteToken)} — jeton saisi : ${siteToken ? "oui (valeur jamais affichée)" : "non"}`);
+    lines.push(`- Réglages — « Sauvegarder mes réglages » / « Restaurer mes réglages » : ${btnState(true, true)}`);
+    lines.push(`- Réglages — « 🔍 Autodiagnostic » : visible, activé (ce rapport)`);
+    lines.push("");
+    lines.push("## Compteurs");
+    lines.push(`- Comptes sauvegardés : ${accounts.length} (favoris : ${accounts.filter((a) => a.favorite).length}, testés : ${accounts.filter((a) => a.tested).length}, bientôt expirés : ${expiring.length}, expirés : ${accounts.filter((a) => a.expiresAt <= Date.now()).length}, archivés : ${accounts.filter((a) => a.archived).length})`);
+    lines.push(`- Espaces personnalisés : ${spaces.length}${spaces.length ? " (" + spaces.map((s) => s.name).join(", ") + ")" : ""}`);
+    lines.push(`- Messages du Canal : ${canal.length} (non lus : ${unreadCount})`);
+    lines.push(`- Historique des comptes supprimés : ${history.length} entrée(s)`);
+    lines.push(`- Envois Telegram enregistrés : ${sends.length}`);
+    lines.push("");
+    lines.push("## Réglages Telegram");
+    lines.push(`- Canal configuré : ${settings.channelName ? `oui (nom : ${settings.channelName})` : "non"}`);
+    lines.push(`- Token du bot configuré côté serveur : ${tokenConfigured === null ? "inconnu (le serveur n'a pas répondu)" : tokenConfigured ? "oui" : "non"}`);
+    lines.push(`- Bot administrateur du canal : ${botAdmin}`);
+    lines.push(`- Jeton du site original saisi : ${siteToken ? "oui (valeur jamais affichée)" : "non"}`);
+    lines.push(`- Dernier test de connexion : ${testResult || "aucun test fait"}`);
+    lines.push("");
+    lines.push("## Dernières erreurs");
+    if (lastErrors.length === 0) lines.push("- Aucune erreur enregistrée depuis l'ouverture de l'application.");
+    else for (const e of lastErrors) lines.push(`- ${fmtDateTime(e.at)} — ${e.msg}`);
+    lines.push("");
+    lines.push("## Données locales");
+    lines.push(`- Taille des données DarkKad dans ce navigateur : ${localDataSize()}`);
+    lines.push(`- Comptes dans la mémoire du navigateur : ${accounts.length} — messages du Canal : ${canal.length}`);
+    lines.push("");
+    lines.push("## Secrets");
+    lines.push("- Ce rapport ne contient aucun secret : ni token du bot, ni jeton du site, ni mot de passe, ni lien de configuration complet, ni identifiant de canal.");
+    lines.push("");
+    lines.push("Dis-moi ce qui ne va pas dans cette application et comment le corriger, étape par étape, en français simple.");
+    setDiagText(lines.join("\n"));
+    setDiagBusy(false);
+    setDiagOpen(true);
+  }
+
   const dir = LANGS.find((l) => l.code === lang)?.dir || "ltr";
-  const nav: { id: Tab; label: string }[] = [
-    { id: "create", label: t(lang, "create") }, { id: "accounts", label: t(lang, "myAccounts") },
-    { id: "spaces", label: t(lang, "spaces") }, { id: "canal", label: t(lang, "canal") },
-    { id: "stats", label: t(lang, "stats") }, { id: "history", label: t(lang, "history") },
-    { id: "settings", label: t(lang, "settings") }, { id: "faq", label: t(lang, "faq") },
-  ];
+  const unreadBadge = unreadCount > 0 ? unreadCount : null;
   if (!loaded) return <main className="wrap"><p>Chargement…</p></main>;
   return (
     <div dir={dir} data-theme={dark ? "dark" : "light"} className="app">
       <header className="top">
-        <div>
-          <h1>🔐 DARK VPN <span className="kad">— DarkKad-vpn</span></h1>
-          <p className="tag">{t(lang, "tagline")}</p>
-          <p className="counts">9 {t(lang, "provider")}s · {TOTAL_SERVERS} serveurs · {TOTAL_COUNTRIES} pays</p>
-        </div>
+        <h1>🔐 DarkKad-vpn <span className="kad">· Build {APP_BUILD}</span></h1>
         <div className="topBtns">
-          <button className="themeBtn" onClick={() => setDark(!dark)}>{dark ? `☀️ ${t(lang, "themeLight")}` : `🌙 ${t(lang, "themeDark")}`}</button>
+          <button className="iconBtn" onClick={() => setDark(!dark)} aria-label={dark ? t(lang, "themeLight") : t(lang, "themeDark")}>{dark ? "☀️" : "🌙"}</button>
           <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Langue">
             {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
           </select>
         </div>
       </header>
       <div className="statusBar">
-        <span>{new Date(now).toLocaleString(lang === "ar" ? "ar" : lang === "de" ? "de-DE" : lang === "en" ? "en-GB" : "fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+        <span>{new Date(now).toLocaleString(lang === "ar" ? "ar" : lang === "de" ? "de-DE" : lang === "en" ? "en-GB" : "fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
         <span className={online === false ? "dotOff" : "dotOn"}>● {online === null ? t(lang, "statusChecking") : online ? t(lang, "statusOnline") : t(lang, "statusOffline")}</span>
-        <span>{t(lang, "publicIp")} : {publicIp ?? t(lang, "notAvailable")}</span>
-        <span>{t(lang, "serverDns")} : {serverDns ? serverDns.join(", ") : t(lang, "notAvailable")}</span>
+        <span className="right">IP et DNS : voir Réglages</span>
       </div>
-      <nav className="nav">{nav.map((n) => <button key={n.id} className={tab === n.id ? "active" : ""} onClick={() => setTab(n.id)}>{n.label}</button>)}</nav>
       {toast && <div className="toast">{toast}</div>}
       <main className="wrap">
         {tab === "create" && (
           <section>
             <h2>{t(lang, "create")}</h2>
-            <label>{t(lang, "provider")}</label>
-            <div className="grid">{PROVIDERS.map((p) => (
-              <button key={p.id} className={providerId === p.id ? "cardBtn active" : "cardBtn"} onClick={() => { setProviderId(p.id); setProtocolKey(p.protocols[0]); setServerHost(""); }}>
-                <b>{p.name}</b><span>{p.days} jours · {p.servers.length} serveurs</span>
+            <p style={{ fontSize: 13, color: "var(--muted)", margin: "2px 0 0" }}>{TOTAL_PROVIDERS} fournisseurs · {TOTAL_SERVERS} serveurs · {TOTAL_COUNTRIES} pays</p>
+            <p className="field-label">{t(lang, "provider")}</p>
+            <div className="chip-row">{PROVIDERS.map((p) => (
+              <button key={p.id} className={providerId === p.id ? "chip active" : "chip"} onClick={() => { setProviderId(p.id); setProtocolKey(p.protocols[0]); setServerHost(""); }}>
+                {p.name} · {p.days} j
               </button>))}</div>
-            <label>{t(lang, "protocol")}</label>
-            <div className="grid">{protocols.map((p) => (
-              <button key={p.key} className={protocolKey === p.key ? "cardBtn active" : "cardBtn"} onClick={() => setProtocolKey(p.key)}>{p.label} · {p.port}</button>))}</div>
-            <label>{t(lang, "continent")}</label>
-            <div className="grid">{["Europe", "Afrique", "Asie", "Amérique du Nord", "Amérique du Sud", "Océanie"].map((c) => (
-              <button key={c} className={continent === c ? "cardBtn active" : "cardBtn"} onClick={() => { setContinent(c); const first = COUNTRIES.find((x) => x.continent === c); if (first) setCountryCc(first.cc); }}>{c}</button>))}</div>
-            <label>{t(lang, "country")}</label>
-            <div className="grid">{countries.map((c) => (
-              <button key={c.cc} className={countryCc === c.cc ? "cardBtn active" : "cardBtn"} onClick={() => { setCountryCc(c.cc); setServerHost(""); }}>{c.name} ({c.cc})</button>))}</div>
-            <label>{t(lang, "server")}</label>
-            <div className="row">
-              <button onClick={() => setShowFavServers(!showFavServers)}>{showFavServers ? `★ ${t(lang, "favServers")}` : `☆ ${t(lang, "favServers")}`}</button>
-              <button onClick={() => { const list = provider.servers; if (list.length) { const s = list[Math.floor(Math.random() * list.length)]; setCountryCc(s.cc); setContinent(countryByCode(s.cc)?.continent || "Europe"); setServerHost(s.host); } }}>{t(lang, "random")}</button>
+            <p className="field-label">{t(lang, "protocol")}</p>
+            <div className="chip-row">{protocols.map((p) => (
+              <button key={p.key} className={protocolKey === p.key ? "chip active" : "chip"} onClick={() => setProtocolKey(p.key)}>{p.label} · {p.port}</button>))}</div>
+            <p className="field-label">{t(lang, "continent")}</p>
+            <div className="chip-row">{["Europe", "Afrique", "Asie", "Amérique du Nord", "Amérique du Sud", "Océanie"].map((c) => (
+              <button key={c} className={continent === c ? "chip active" : "chip"} onClick={() => { setContinent(c); const first = COUNTRIES.find((x) => x.continent === c); if (first) { setCountryCc(first.cc); setServerHost(""); } }}>{c}</button>))}</div>
+            <p className="field-label">{t(lang, "country")}</p>
+            <div className="select-wrap">
+              <select className="field" value={countryCc} onChange={(e) => { setCountryCc(e.target.value); setServerHost(""); }} aria-label={t(lang, "country")}>
+                {countries.map((c) => <option key={c.cc} value={c.cc}>{c.name} ({c.cc})</option>)}
+              </select>
             </div>
-            <div className="grid">{servers.map((s) => (
-              <button key={s.host} className={serverHost === s.host ? "cardBtn active" : "cardBtn"} onClick={() => setServerHost(s.host)}>
-                <span onClick={(e) => { e.stopPropagation(); setFavServers((prev) => prev.includes(s.host) ? prev.filter((x) => x !== s.host) : [...prev, s.host]); }} title="Favori">{favServers.includes(s.host) ? "★" : "☆"}</span>
-                {" "}{s.host}{s.verified ? " ✓" : ""}
-              </button>))}</div>
+            <p className="field-label">{t(lang, "server")}</p>
+            <div className="row">
+              <button className="small-btn" onClick={() => setShowFavServers(!showFavServers)}>{showFavServers ? `★ ${t(lang, "favServers")}` : `☆ ${t(lang, "favServers")}`}</button>
+              <button className="small-btn" onClick={() => { const list = provider.servers; if (list.length) { const s = list[Math.floor(Math.random() * list.length)]; setCountryCc(s.cc); setContinent(countryByCode(s.cc)?.continent || "Europe"); setServerHost(s.host); } }}>{t(lang, "random")}</button>
+            </div>
+            <div className="select-wrap">
+              <select className="field" value={effectiveServer} onChange={(e) => setServerHost(e.target.value)} aria-label={t(lang, "server")}>
+                {servers.map((s) => <option key={s.host} value={s.host}>{favServers.includes(s.host) ? "★ " : ""}{s.host}{s.verified ? " ✓" : ""}</option>)}
+              </select>
+            </div>
             {servers.length === 0 && <p>Aucun serveur pour ce pays chez ce fournisseur.</p>}
-            <button className="primary" disabled={!serverHost && servers.length > 0} onClick={() => createAccount()}>{t(lang, "createBtn")}</button>
+            <div className="cta-sticky">
+              <button className="cta" disabled={servers.length === 0} onClick={() => createAccount()}>{t(lang, "createBtn")}</button>
+            </div>
             {result && <ResultCard acc={result} qr={qr} lang={lang} onCopy={copy} onDownload={download} onSend={sendViaBot} onQrFull={() => setQrFull(true)} onTest={(r) => patchAccount(result.id, { tested: true, testStatus: r, testedAt: Date.now() })} />}
             {qrFull && result?.link && (
               <div className="modal" onClick={() => setQrFull(false)}>
@@ -392,21 +539,20 @@ export default function Home() {
         {tab === "accounts" && (
           <section>
             <h2>📋 {t(lang, "myAccounts")}</h2>
-            <p>Tes comptes créés sont sauvegardés ici : retrouve-les à tout moment, vois leur expiration, marque tes favoris, renvoie-les vers Telegram en un toucher ou supprime-les.</p>
             {expiring.length > 0 && (
               <div className="alert">⚠️ {expiring.length} {t(lang, "expiringSoon")} : {expiring.map((a) => `${a.provider} ${a.country}`).join(", ")}.</div>
             )}
             <div className="box">
               <b>⬇ {t(lang, "exportAll")}</b>
-              <p>{t(lang, "exportNote")}</p>
+              <p style={{ fontSize: 13 }}>{t(lang, "exportNote")}</p>
               <button onClick={() => exportAccounts(accounts, "darkkad-mes-comptes")}>{t(lang, "exportAll")} (.txt + .json)</button>
             </div>
             <label>🔎 {t(lang, "search")} {t(lang, "myAccounts")}</label>
             <input value={accSearch} onChange={(e) => setAccSearch(e.target.value)} placeholder={t(lang, "search")} />
-            <p>{visibleAccounts.length} compte(s) affiché(s) sur {accounts.length}</p>
+            <p style={{ fontSize: 13 }}>{visibleAccounts.length} compte(s) affiché(s) sur {accounts.length}</p>
             <div className="box">
               <b>🗑 {t(lang, "deleteSel")}</b>
-              <p>{selected.length} compte(s) sélectionné(s)</p>
+              <p style={{ fontSize: 13 }}>{selected.length} compte(s) sélectionné(s)</p>
               <div className="row">
                 <button disabled={selected.length === 0} onClick={() => { if (confirm(`${t(lang, "deleteSel")} (${selected.length}) ?`)) deleteAccountsByIds(selected); }}>{t(lang, "deleteSel")}</button>
                 <select value={groupDelete} onChange={(e) => setGroupDelete(e.target.value)}>
@@ -440,9 +586,10 @@ export default function Home() {
                 onRenew={() => createAccount({ provider: PROVIDERS.find((p) => p.name === a.provider)?.id || "sshs8", protocol: PROTOCOLS.find((p) => p.label === a.protocol)?.key || "vless", country: COUNTRIES.find((c) => c.name === a.country)?.cc || "FR", serverHost: a.serverHost })}
               />
             ))}
+            <p className="hint">Touche une carte pour voir ses détails. Les actions secondaires sont cachées tant que la carte est repliée.</p>
             <h3>Historique des envois Telegram</h3>
-            {sends.length === 0 ? <p>Aucun envoi pour le moment.</p> : sends.map((s) => (
-              <p key={s.id}>{fmtDateTime(s.sentAt)} — {s.accountLabel} → {s.destination} — {s.method} — {s.ok ? "✓ Envoyé" : "✗ Échec"}</p>
+            {sends.length === 0 ? <p style={{ fontSize: 13 }}>Aucun envoi pour le moment.</p> : sends.map((s) => (
+              <p key={s.id} style={{ fontSize: 13 }}>{fmtDateTime(s.sentAt)} — {s.accountLabel} → {s.destination} — {s.method} — {s.ok ? "✓ Envoyé" : "✗ Échec"}</p>
             ))}
           </section>
         )}
@@ -457,30 +604,46 @@ export default function Home() {
                 <button onClick={() => { if (!newSpace.trim()) return; setSpaces((prev) => [...prev, { id: uid(), name: newSpace.trim(), createdAt: Date.now() }]); setNewSpace(""); say("Espace créé ✓"); }}>+ Créer l'espace</button>
               </div>
             </div>
-            <div className="sideMenu">
-              <button className={spaceView === "all" ? "active" : ""} onClick={() => setSpaceView("all")}>Tous les comptes ({accounts.length})</button>
-              <button className={spaceView === "fav" ? "active" : ""} onClick={() => setSpaceView("fav")}>Favoris ({accounts.filter((a) => a.favorite).length})</button>
-              <button className={spaceView === "totest" ? "active" : ""} onClick={() => setSpaceView("totest")}>🧪 {t(lang, "toTest")} ({accounts.filter((a) => !a.tested).length})</button>
-              <button className={spaceView === "tested" ? "active" : ""} onClick={() => setSpaceView("tested")}>✓ {t(lang, "tested")} ({accounts.filter((a) => a.tested).length})</button>
-              <button className={spaceView === "soon" ? "active" : ""} onClick={() => setSpaceView("soon")}>Bientôt expirés ({expiring.length})</button>
-              <button className={spaceView === "expired" ? "active" : ""} onClick={() => setSpaceView("expired")}>Expirés ({accounts.filter((a) => a.expiresAt < Date.now()).length})</button>
-              <button className={spaceView === "archived" ? "active" : ""} onClick={() => setSpaceView("archived")}>Archives ({accounts.filter((a) => a.archived).length})</button>
-              <b>Par fournisseur</b>
-              {PROVIDERS.map((p) => <button key={p.id} className={spaceView === `prov:${p.name}` ? "active" : ""} onClick={() => setSpaceView(`prov:${p.name}`)}>{p.name} ({accounts.filter((a) => a.provider === p.name).length})</button>)}
-              <b>Par pays</b>
-              {COUNTRIES.filter((c) => accounts.some((a) => a.country === c.name)).map((c) => <button key={c.cc} className={spaceView === `country:${c.name}` ? "active" : ""} onClick={() => setSpaceView(`country:${c.name}`)}>{c.name} ({accounts.filter((a) => a.country === c.name).length})</button>)}
-              <b>Par protocole</b>
-              {PROTOCOL_FAMILIES.map((f) => <button key={f} className={spaceView === `proto:${f}` ? "active" : ""} onClick={() => setSpaceView(`proto:${f}`)}>{f} ({accounts.filter((a) => a.protocol.includes(f)).length})</button>)}
-              <b>Mes espaces</b>
-              {spaces.map((s) => (
-                <span key={s.id} className="spaceRow">
-                  <button className={spaceView === `space:${s.id}` ? "active" : ""} onClick={() => setSpaceView(`space:${s.id}`)}>{s.name} ({accounts.filter((a) => a.spaceIds.includes(s.id)).length})</button>
-                  <button title="Supprimer l'espace (les comptes ne sont pas supprimés)" onClick={() => { if (confirm(`Supprimer l'espace « ${s.name} » ? Les comptes retournent dans « Tous les comptes ».`)) { setSpaces((prev) => prev.filter((x) => x.id !== s.id)); setAccounts((prev) => prev.map((a) => ({ ...a, spaceIds: a.spaceIds.filter((x) => x !== s.id) }))); } }}>✕</button>
-                </span>
-              ))}
+            <p className="field-label">Choisir un espace</p>
+            <div className="select-wrap">
+              <select className="field" value={spaceView} onChange={(e) => setSpaceView(e.target.value)} aria-label="Choisir un espace">
+                <optgroup label="Vues">
+                  <option value="all">Tous les comptes ({accounts.length})</option>
+                  <option value="fav">Favoris ({accounts.filter((a) => a.favorite).length})</option>
+                  <option value="totest">🧪 {t(lang, "toTest")} ({accounts.filter((a) => !a.tested).length})</option>
+                  <option value="tested">✓ {t(lang, "tested")} ({accounts.filter((a) => a.tested).length})</option>
+                  <option value="soon">Bientôt expirés ({expiring.length})</option>
+                  <option value="expired">Expirés ({accounts.filter((a) => a.expiresAt < Date.now()).length})</option>
+                  <option value="archived">Archives ({accounts.filter((a) => a.archived).length})</option>
+                </optgroup>
+                <optgroup label="Par fournisseur">
+                  {PROVIDERS.map((p) => <option key={p.id} value={`prov:${p.name}`}>{p.name} ({accounts.filter((a) => a.provider === p.name).length})</option>)}
+                </optgroup>
+                <optgroup label="Par pays">
+                  {COUNTRIES.filter((c) => accounts.some((a) => a.country === c.name)).map((c) => <option key={c.cc} value={`country:${c.name}`}>{c.name} ({accounts.filter((a) => a.country === c.name).length})</option>)}
+                </optgroup>
+                <optgroup label="Par protocole">
+                  {PROTOCOL_FAMILIES.map((f) => <option key={f} value={`proto:${f}`}>{f} ({accounts.filter((a) => a.protocol.includes(f)).length})</option>)}
+                </optgroup>
+                {spaces.length > 0 && (
+                  <optgroup label="Mes espaces">
+                    {spaces.map((s) => <option key={s.id} value={`space:${s.id}`}>{s.name} ({accounts.filter((a) => a.spaceIds.includes(s.id)).length})</option>)}
+                  </optgroup>
+                )}
+              </select>
             </div>
+            {spaces.length > 0 && (
+              <div className="box">
+                <b>Mes espaces</b>
+                {spaces.map((s) => (
+                  <p key={s.id} style={{ fontSize: 14 }}>{s.name} ({accounts.filter((a) => a.spaceIds.includes(s.id)).length})
+                    {" "}<button className="small-btn" title="Supprimer l'espace (les comptes ne sont pas supprimés)" onClick={() => { if (confirm(`Supprimer l'espace « ${s.name} » ? Les comptes retournent dans « Tous les comptes ».`)) { setSpaces((prev) => prev.filter((x) => x.id !== s.id)); setAccounts((prev) => prev.map((a) => ({ ...a, spaceIds: a.spaceIds.filter((x) => x !== s.id) }))); } }}>✕ Supprimer</button>
+                  </p>
+                ))}
+              </div>
+            )}
             <input value={spaceSearch} onChange={(e) => setSpaceSearch(e.target.value)} placeholder={t(lang, "search")} />
-            <p>{spaceVisible.length} compte(s) dans cet espace.</p>
+            <p style={{ fontSize: 13 }}>{spaceVisible.length} compte(s) dans cet espace.</p>
             {spaceVisible.length === 0 ? <p>Aucun compte dans cet espace.</p> : spaceVisible.map((a) => (
               <AccountCard key={a.id} acc={a} lang={lang} spaces={spaces} selected={false}
                 showPass={!!showPass[a.id]}
@@ -497,21 +660,21 @@ export default function Home() {
         {tab === "canal" && (
           <section>
             <h2>📨 {t(lang, "canal")} — {settings.channelName}</h2>
-            <p>{t(lang, "canalNoteShort")} <button onClick={() => setCanalNoteOpen(!canalNoteOpen)}>{canalNoteOpen ? t(lang, "reduce") : t(lang, "learnMore")}</button></p>
-            {canalNoteOpen && <p>⚠️ Limite honnête de Telegram : un bot ne peut pas relire l'ancien historique d'un canal. Les messages écrits avant — comme les « test MesconfigsKad » — ne peuvent pas être récupérés par le bot. Seuls les nouveaux messages postés dans le canal à partir de maintenant, et reçus par le bot, apparaissent ici (Telegram ne garde ces mises à jour qu'environ 24 h : actualise régulièrement). Pour tout retrouver de façon complète et fiable, « Mes comptes » et l'historique des envois restent la source de référence.</p>}
+            <p className="msg-note">{t(lang, "canalNoteShort")} <button className="small-btn" onClick={() => setCanalNoteOpen(!canalNoteOpen)}>{canalNoteOpen ? t(lang, "reduce") : t(lang, "learnMore")}</button></p>
+            {canalNoteOpen && <p style={{ fontSize: 13 }}>⚠️ Limite honnête de Telegram : un bot ne peut pas relire l'ancien historique d'un canal. Les messages écrits avant — comme les « test MesconfigsKad » — ne peuvent pas être récupérés par le bot. Seuls les nouveaux messages postés dans le canal à partir de maintenant, et reçus par le bot, apparaissent ici (Telegram ne garde ces mises à jour qu'environ 24 h : actualise régulièrement). Pour tout retrouver de façon complète et fiable, « Mes comptes » et l'historique des envois restent la source de référence.</p>}
             <div className="row">
               <button className="primary" onClick={refreshCanal}>{t(lang, "refresh")}</button>
               <button onClick={() => { if (confirm("Supprimer TOUS les messages du Canal ? Seule la copie dans l'application est supprimée.")) setCanal([]); }}>{t(lang, "deleteAll")} ({canal.length})</button>
               <button disabled={canalSel.length === 0} onClick={() => { if (confirm(`Supprimer ${canalSel.length} message(s) sélectionné(s) ?`)) { setCanal((prev) => prev.filter((m) => !canalSel.includes(m.id))); setCanalSel([]); } }}>{t(lang, "deleteSel")} ({canalSel.length})</button>
             </div>
-            {canalMsg && <p>{canalMsg}</p>}
+            {canalMsg && <p style={{ fontSize: 13 }}>{canalMsg}</p>}
             <h3>{t(lang, "sources")}</h3>
-            <p>MesconfigsKad est la source par défaut. Pour ajouter un autre échange que tu suis, ajoute d'abord @kad777bot dedans (administrateur dans un canal, membre ou administrateur dans un groupe), puis ajoute la source ici et teste-la.</p>
+            <p style={{ fontSize: 13 }}>MesconfigsKad est la source par défaut. Pour ajouter un autre échange que tu suis, ajoute d'abord @kad777bot dedans (administrateur dans un canal, membre ou administrateur dans un groupe), puis ajoute la source ici et teste-la.</p>
             <div className="box">
               <b>➕ {t(lang, "addSource")}</b>
               <input value={newSourceName} onChange={(e) => setNewSourceName(e.target.value)} placeholder={t(lang, "sourceName")} />
               <input value={newSourceId} onChange={(e) => setNewSourceId(e.target.value)} placeholder={t(lang, "sourceId")} />
-              <p>{t(lang, "sourceIdHint")}</p>
+              <p style={{ fontSize: 13 }}>{t(lang, "sourceIdHint")}</p>
               <button onClick={async () => {
                 if (!newSourceName.trim() || !newSourceId.trim()) return;
                 const s: ChannelSource = { id: uid(), name: newSourceName.trim(), chatId: newSourceId.trim(), isDefault: false, enabled: true, createdAt: Date.now() };
@@ -524,58 +687,133 @@ export default function Home() {
               }}>{t(lang, "addSource")}</button>
             </div>
             {[{ id: "default", name: settings.channelName, chatId: settings.chatId, isDefault: true, enabled: true, createdAt: 0 }, ...sources].map((s) => (
-              <p key={s.id}>🟢 {s.name} {s.isDefault ? "(Par défaut)" : ""} — {s.chatId} — {canal.filter((m) => (s.isDefault ? m.sourceId === "default" || m.sourceName === s.name : m.sourceId === s.id)).length} élément(s)
-                {" "}<button onClick={async () => {
+              <p key={s.id} style={{ fontSize: 13 }}>🟢 {s.name} {s.isDefault ? "(Par défaut)" : ""} — {canal.filter((m) => (s.isDefault ? m.sourceId === "default" || m.sourceName === s.name : m.sourceId === s.id)).length} élément(s)
+                {" "}<button className="small-btn" onClick={async () => {
                   try {
                     const r = await fetch("/api/sources/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: s.chatId }) });
                     const d = await r.json(); say(d.ok ? `${d.chat?.title || s.name} [${d.chat?.type}, id ${d.chat?.id}] — ${d.message}` : `✗ ${d.error || "Test impossible."}`);
                   } catch { say("Test impossible : pas de réponse du serveur."); }
                 }}>{t(lang, "testSource")}</button>
-                {!s.isDefault && <button onClick={() => setSources((prev) => prev.filter((x) => x.id !== s.id))}>✕</button>}
+                {!s.isDefault && <button className="small-btn" onClick={() => setSources((prev) => prev.filter((x) => x.id !== s.id))}>✕</button>}
               </p>
             ))}
-            <div className="sideMenu">
-              <b>{t(lang, "byType")}</b>
-              <button className={canalView === "all" ? "active" : ""} onClick={() => { setCanalView("all"); setCanalPage(1); }}>{t(lang, "all")} ({canal.length})</button>
-              <button className={canalView === "accounts" ? "active" : ""} onClick={() => { setCanalView("accounts"); setCanalPage(1); }}>{t(lang, "accounts")} ({canal.filter((m) => m.configLink).length})</button>
-              <button className={canalView === "infos" ? "active" : ""} onClick={() => { setCanalView("infos"); setCanalPage(1); }}>{t(lang, "infos")} ({canal.filter((m) => !m.configLink).length})</button>
-              <b>{t(lang, "byReading")}</b>
-              <button className={canalView === "unread" ? "active" : ""} onClick={() => { setCanalView("unread"); setCanalPage(1); }}>{t(lang, "unread")} ({canal.filter((m) => !m.read).length})</button>
-              <button className={canalView === "read" ? "active" : ""} onClick={() => { setCanalView("read"); setCanalPage(1); }}>{t(lang, "read")} ({canal.filter((m) => m.read).length})</button>
-              <b>{t(lang, "byDate")}</b>
-              {(["today", "yesterday", "week", "older"] as const).map((v) => <button key={v} className={canalView === v ? "active" : ""} onClick={() => { setCanalView(v); setCanalPage(1); }}>{t(lang, v)}</button>)}
-              <b>{t(lang, "byProvider")}</b>
-              {PROVIDERS.map((p) => <button key={p.id} className={canalView === `prov:${p.name}` ? "active" : ""} onClick={() => { setCanalView(`prov:${p.name}`); setCanalPage(1); }}>{p.name}</button>)}
-              <b>{t(lang, "byCountry")}</b>
-              {COUNTRIES.map((c) => <button key={c.cc} className={canalView === `country:${c.name}` ? "active" : ""} onClick={() => { setCanalView(`country:${c.name}`); setCanalPage(1); }}>{c.name}</button>)}
-              <b>{t(lang, "byProtocol")}</b>
-              {["VLESS", "VMess", "Trojan", "SSH", "Shadowsocks", "WireGuard", "OpenVPN"].map((f) => <button key={f} className={canalView === `proto:${f}` ? "active" : ""} onClick={() => { setCanalView(`proto:${f}`); setCanalPage(1); }}>{f}</button>)}
-              <b>{t(lang, "bySource")}</b>
-              {[{ id: "default", name: settings.channelName }, ...sources].map((s) => <button key={s.id} className={canalView === `src:${s.id}` ? "active" : ""} onClick={() => { setCanalView(`src:${s.id}`); setCanalPage(1); }}>{s.name}</button>)}
+            <div className="chip-row">
+              {(["all", "accounts", "infos", "unread", "read", "today", "yesterday", "week", "older"] as const).map((v) => (
+                <button key={v} className={canalView === v ? "chip active" : "chip"} onClick={() => { setCanalView(v); setCanalShown(10); }}>
+                  {v === "all" ? `${t(lang, "all")} (${canal.length})` : v === "accounts" ? `${t(lang, "accounts")} (${canal.filter((m) => m.configLink).length})` : v === "infos" ? `${t(lang, "infos")} (${canal.filter((m) => !m.configLink).length})` : v === "unread" ? `${t(lang, "unread")} (${canal.filter((m) => !m.read).length})` : v === "read" ? `${t(lang, "read")} (${canal.filter((m) => m.read).length})` : t(lang, v)}
+                </button>
+              ))}
+              {PROVIDERS.map((p) => <button key={p.id} className={canalView === `prov:${p.name}` ? "chip active" : "chip"} onClick={() => { setCanalView(`prov:${p.name}`); setCanalShown(10); }}>{p.name}</button>)}
+              {COUNTRIES.map((c) => <button key={c.cc} className={canalView === `country:${c.name}` ? "chip active" : "chip"} onClick={() => { setCanalView(`country:${c.name}`); setCanalShown(10); }}>{c.name}</button>)}
+              {["VLESS", "VMess", "Trojan", "SSH", "Shadowsocks", "WireGuard", "OpenVPN"].map((f) => <button key={f} className={canalView === `proto:${f}` ? "chip active" : "chip"} onClick={() => { setCanalView(`proto:${f}`); setCanalShown(10); }}>{f}</button>)}
+              {[{ id: "default", name: settings.channelName }, ...sources].map((s) => <button key={s.id} className={canalView === `src:${s.id}` ? "chip active" : "chip"} onClick={() => { setCanalView(`src:${s.id}`); setCanalShown(10); }}>{s.name}</button>)}
             </div>
-            <input value={canalSearch} onChange={(e) => { setCanalSearch(e.target.value); setCanalPage(1); }} placeholder={t(lang, "search")} />
-            <p>{canalFiltered.length} résultat(s) — {t(lang, "page")} {canalPage} / {canalPages} — 10 {t(lang, "perPage")}</p>
-            {canalPageItems.length === 0 ? <p>Aucun message dans cette sous-page.</p> : canalPageItems.map((m) => (
-              <article key={m.id} className="msgCard">
-                <p><input type="checkbox" checked={canalSel.includes(m.id)} onChange={() => setCanalSel((prev) => prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id])} /> <b>{m.sourceName}</b> — {fmtDateTime(m.date)} {!m.read && <span className="badge">Nouveau</span>} {m.archived && <span>(Archivé)</span>}</p>
-                <p style={{ whiteSpace: "pre-wrap" }}>{m.text}</p>
-                {m.configLink && <p>🔗 {m.configLink.slice(0, 80)}… <button onClick={() => copy(m.configLink, t(lang, "linkCopied"))}>{t(lang, "copyLink")}</button></p>}
-                {!m.configLink && <p>Aucun lien de configuration détecté dans ce message.</p>}
-                <div className="row">
-                  <button onClick={() => { setCanal((prev) => prev.map((x) => x.id === m.id ? { ...x, read: true } : x)); }}>Marquer lu</button>
-                  <button onClick={() => { if (confirm(t(lang, "confirmDelete"))) setCanal((prev) => prev.filter((x) => x.id !== m.id)); }}>{t(lang, "delete")}</button>
-                </div>
-              </article>
-            ))}
+            <input value={canalSearch} onChange={(e) => { setCanalSearch(e.target.value); setCanalShown(10); }} placeholder={t(lang, "search")} />
+            <p style={{ fontSize: 13 }}>{canalFiltered.length} résultat(s) — {canalPageItems.length} affiché(s)</p>
+            {canalPageItems.length === 0 ? <p>Aucun message dans cette sous-page.</p> : canalPageItems.map((m) => {
+              const proto = m.configLink ? m.configLink.split("://")[0].toUpperCase() : "";
+              const initial = (m.sourceName || "?").trim().charAt(0).toUpperCase() || "?";
+              const open = !!openMsgs[m.id];
+              return (
+                <article key={m.id} className={m.read ? "msg" : "msg unread"} onClick={() => setOpenMsgs((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}>
+                  <span className="dot" aria-hidden="true"></span>
+                  <span className="avatar" aria-hidden="true">{initial}</span>
+                  <div className="msg-body">
+                    <div className="msg-top">
+                      <span className="msg-src">{m.sourceName}</span>
+                      <span className="msg-time">{fmtDateTime(m.date)}</span>
+                    </div>
+                    <p className={open ? "msg-text open" : "msg-text"}>{m.text}</p>
+                    {m.configLink && <button className="link-pill" type="button" onClick={(e) => { e.stopPropagation(); copy(m.configLink, t(lang, "linkCopied")); }}>🔗 Lien {proto} — Copier</button>}
+                    {!m.configLink && open && <p style={{ fontSize: 13, color: "var(--muted)" }}>Aucun lien de configuration détecté dans ce message.</p>}
+                    {open && (
+                      <div className="btn-row" style={{ marginTop: 10 }}>
+                        <input type="checkbox" checked={canalSel.includes(m.id)} onChange={() => setCanalSel((prev) => prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id])} onClick={(e) => e.stopPropagation()} aria-label="Sélectionner" style={{ width: "auto", minHeight: "auto", margin: 0 }} />
+                        {!m.read && <button className="small-btn" onClick={(e) => { e.stopPropagation(); setCanal((prev) => prev.map((x) => x.id === m.id ? { ...x, read: true } : x)); }}>Marquer lu</button>}
+                        <button className="small-btn" onClick={(e) => { e.stopPropagation(); if (confirm(t(lang, "confirmDelete"))) setCanal((prev) => prev.filter((x) => x.id !== m.id)); }}>{t(lang, "delete")}</button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+            {canalFiltered.length > canalShown && (
+              <div className="load-more-wrap">
+                <button className="load-more" onClick={() => setCanalShown((n) => n + 10)}>Charger plus de messages ({canalFiltered.length - canalShown} restant(s))</button>
+              </div>
+            )}
+            <p className="hint">Touche un message pour le lire en entier. Les messages non lus ont un point bleu et le nom en gras.</p>
+          </section>
+        )}
+
+        {tab === "settings" && settingsSub === "main" && (
+          <section>
+            <h2>⚙️ {t(lang, "settings")} — Telegram</h2>
+            <label>Canal dédié</label>
+            <input value={settings.channelName} onChange={(e) => setSettings((s) => ({ ...s, channelName: e.target.value }))} />
+            <label>Identifiant du canal</label>
+            <input value={settings.chatId} onChange={(e) => setSettings((s) => ({ ...s, chatId: e.target.value }))} placeholder="-100..." />
+            <p style={{ fontSize: 13 }}>{t(lang, "tokenHint")}</p>
+            <p style={{ fontSize: 13 }}>Token du bot : configuré côté serveur par la variable d'environnement <code>TELEGRAM_BOT_TOKEN</code> sur Vercel. Il n'est jamais affiché ici.</p>
             <div className="row">
-              <button disabled={canalPage <= 1} onClick={() => setCanalPage((p) => p - 1)}>← {t(lang, "prev")}</button>
-              <button disabled={canalPage >= canalPages} onClick={() => setCanalPage((p) => p + 1)}>{t(lang, "next")} →</button>
+              <button onClick={() => say("Réglages enregistrés ✓")}>{t(lang, "saveSettings")}</button>
+              <button onClick={testConnection}>{t(lang, "testConn")}</button>
+            </div>
+            {testResult && <p style={{ fontSize: 13 }}>{testResult}</p>}
+            <label>{t(lang, "siteToken")}</label>
+            <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
+            <p style={{ fontSize: 13 }}>{t(lang, "siteTokenHint")}</p>
+            <div className="row">
+              <button onClick={testSiteToken}>{t(lang, "testSiteToken")}</button>
+            </div>
+            {siteTokenResult && <p style={{ fontSize: 13 }}>{siteTokenResult}</p>}
+            <label>{t(lang, "pin")}</label>
+            <p style={{ fontSize: 13 }}>{t(lang, "pinHint")}</p>
+            <div className="row">
+              <input type="password" inputMode="numeric" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="4 à 8 chiffres" />
+              <button onClick={() => { if (/^\d{4,8}$/.test(newPin)) { setPin(newPin); save(K.pin, newPin); say("Code enregistré ✓"); setNewPin(""); } else say("Le code doit avoir 4 à 8 chiffres."); }}>Enregistrer le code</button>
+              {pin && <button onClick={() => { setPin(""); save(K.pin, ""); say("Code retiré."); }}>Retirer le code</button>}
+            </div>
+            <h3>📶 {t(lang, "publicIp")} et {t(lang, "serverDns")}</h3>
+            <div className="box">
+              <p style={{ fontSize: 14 }}>{t(lang, "publicIp")} : {publicIp ?? t(lang, "notAvailable")}</p>
+              <p style={{ fontSize: 14 }}>{t(lang, "serverDns")} : {serverDns ? serverDns.join(", ") : t(lang, "notAvailable")}</p>
+              <p style={{ fontSize: 13, color: "var(--muted)" }}>C'est l'IP publique et le DNS du serveur Vercel, pas ceux de ton téléphone.</p>
+            </div>
+            <h3>🔍 Autodiagnostic</h3>
+            <div className="box">
+              <p style={{ fontSize: 13 }}>Le bouton génère un rapport détaillé de l'application (version, réseau, boutons, compteurs, réglages, erreurs) à coller à Muse ou à une autre IA pour diagnostiquer un problème. Le rapport ne contient aucun secret : ni token, ni mot de passe, ni lien de configuration complet.</p>
+              <button className="primary" disabled={diagBusy} onClick={openDiag}>{diagBusy ? "Rapport en cours…" : "🔍 Autodiagnostic"}</button>
+            </div>
+            <h3>💾 {t(lang, "backup")}</h3>
+            <p style={{ fontSize: 13 }}>{t(lang, "backupNote")}</p>
+            <div className="row">
+              <button onClick={() => download("darkkad-reglages.json", JSON.stringify({ channelName: settings.channelName, chatId: settings.chatId, sources: sources.map((s) => ({ name: s.name, chatId: s.chatId })), spaces: spaces.map((s) => s.name), lang }, null, 2))}>{t(lang, "backupBtn")}</button>
+              <label className="fileBtn">{t(lang, "restoreBtn")}
+                <input type="file" accept=".json" hidden onChange={async (e) => {
+                  const f = e.target.files?.[0]; if (!f) return;
+                  try {
+                    const d = JSON.parse(await f.text());
+                    if (d.channelName) setSettings((s) => ({ ...s, channelName: d.channelName, chatId: d.chatId || s.chatId }));
+                    if (Array.isArray(d.sources)) setSources((prev) => [...prev, ...d.sources.filter((ns: any) => !prev.some((p) => p.chatId === ns.chatId)).map((ns: any) => ({ id: uid(), name: ns.name, chatId: ns.chatId, isDefault: false, enabled: true, createdAt: Date.now() }))]);
+                    if (Array.isArray(d.spaces)) setSpaces((prev) => [...prev, ...d.spaces.filter((n: string) => !prev.some((p) => p.name === n)).map((n: string) => ({ id: uid(), name: n, createdAt: Date.now() }))]);
+                    say("Réglages restaurés ✓ (le token du bot n'est pas dans le fichier, il reste celui de Vercel).");
+                  } catch { say("Fichier de sauvegarde invalide."); }
+                }} />
+              </label>
+            </div>
+            <h3>Plus</h3>
+            <div className="subnav">
+              <button onClick={() => setSettingsSub("stats")}>📊 {t(lang, "stats")}</button>
+              <button onClick={() => setSettingsSub("history")}>🕘 {t(lang, "history")}</button>
+              <button onClick={() => setSettingsSub("faq")}>❓ {t(lang, "faq")}</button>
             </div>
           </section>
         )}
 
-        {tab === "stats" && (
+        {tab === "settings" && settingsSub === "stats" && (
           <section>
+            <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
             <h2>📊 {t(lang, "stats")}</h2>
             <p>{accounts.length} compte(s) sauvegardé(s).</p>
             <ul>
@@ -592,82 +830,58 @@ export default function Home() {
           </section>
         )}
 
-        {tab === "history" && (
+        {tab === "settings" && settingsSub === "history" && (
           <section>
+            <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
             <h2>🕘 {t(lang, "history")}</h2>
             <p>Trace des comptes supprimés (sans mot de passe ni lien).</p>
             {history.length > 0 && <button onClick={() => { if (confirm("Vider tout l'historique ?")) setHistory([]); }}>{t(lang, "clearHistory")} ({history.length})</button>}
             {history.length === 0 ? <p>Aucun compte supprimé pour le moment.</p> : history.map((h) => (
-              <p key={h.id}>{h.provider} — {h.protocol} — {h.country} • {h.serverHost} — {t(lang, "created")} {fmtDate(h.createdAt)} — {t(lang, "deletedOn")} {fmtDate(h.deletedAt)}</p>
+              <p key={h.id} style={{ fontSize: 13 }}>{h.provider} — {h.protocol} — {h.country} • {h.serverHost} — {t(lang, "created")} {fmtDate(h.createdAt)} — {t(lang, "deletedOn")} {fmtDate(h.deletedAt)}</p>
             ))}
           </section>
         )}
 
-        {tab === "settings" && (
+        {tab === "settings" && settingsSub === "faq" && (
           <section>
-            <h2>⚙️ {t(lang, "settings")} — Telegram</h2>
-            <label>Canal dédié</label>
-            <input value={settings.channelName} onChange={(e) => setSettings((s) => ({ ...s, channelName: e.target.value }))} />
-            <label>Identifiant du canal</label>
-            <input value={settings.chatId} onChange={(e) => setSettings((s) => ({ ...s, chatId: e.target.value }))} placeholder="-100..." />
-            <p>{t(lang, "tokenHint")}</p>
-            <p>Token du bot : configuré côté serveur par la variable d'environnement <code>TELEGRAM_BOT_TOKEN</code> sur Vercel. Il n'est jamais affiché ici.</p>
-            <div className="row">
-              <button onClick={() => say("Réglages enregistrés ✓")}>{t(lang, "saveSettings")}</button>
-              <button onClick={testConnection}>{t(lang, "testConn")}</button>
-            </div>
-            {testResult && <p>{testResult}</p>}
-            <label>{t(lang, "siteToken")}</label>
-            <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
-            <p>{t(lang, "siteTokenHint")}</p>
-            <div className="row">
-              <button onClick={testSiteToken}>{t(lang, "testSiteToken")}</button>
-            </div>
-            {siteTokenResult && <p>{siteTokenResult}</p>}
-            <label>{t(lang, "pin")}</label>
-            <p>{t(lang, "pinHint")}</p>
-            <div className="row">
-              <input type="password" inputMode="numeric" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="4 à 8 chiffres" />
-              <button onClick={() => { if (/^\d{4,8}$/.test(newPin)) { setPin(newPin); save(K.pin, newPin); say("Code enregistré ✓"); setNewPin(""); } else say("Le code doit avoir 4 à 8 chiffres."); }}>Enregistrer le code</button>
-              {pin && <button onClick={() => { setPin(""); save(K.pin, ""); say("Code retiré."); }}>Retirer le code</button>}
-            </div>
-            <h3>💾 {t(lang, "backup")}</h3>
-            <p>{t(lang, "backupNote")}</p>
-            <div className="row">
-              <button onClick={() => download("darkkad-reglages.json", JSON.stringify({ channelName: settings.channelName, chatId: settings.chatId, sources: sources.map((s) => ({ name: s.name, chatId: s.chatId })), spaces: spaces.map((s) => s.name), lang }, null, 2))}>{t(lang, "backupBtn")}</button>
-              <label className="fileBtn">{t(lang, "restoreBtn")}
-                <input type="file" accept=".json" hidden onChange={async (e) => {
-                  const f = e.target.files?.[0]; if (!f) return;
-                  try {
-                    const d = JSON.parse(await f.text());
-                    if (d.channelName) setSettings((s) => ({ ...s, channelName: d.channelName, chatId: d.chatId || s.chatId }));
-                    if (Array.isArray(d.sources)) setSources((prev) => [...prev, ...d.sources.filter((ns: any) => !prev.some((p) => p.chatId === ns.chatId)).map((ns: any) => ({ id: uid(), name: ns.name, chatId: ns.chatId, isDefault: false, enabled: true, createdAt: Date.now() }))]);
-                    if (Array.isArray(d.spaces)) setSpaces((prev) => [...prev, ...d.spaces.filter((n: string) => !prev.some((p) => p.name === n)).map((n: string) => ({ id: uid(), name: n, createdAt: Date.now() }))]);
-                    say("Réglages restaurés ✓ (le token du bot n'est pas dans le fichier, il reste celui de Vercel).");
-                  } catch { say("Fichier de sauvegarde invalide."); }
-                }} />
-              </label>
-            </div>
-          </section>
-        )}
-
-        {tab === "faq" && (
-          <section>
+            <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
             <h2>❓ {t(lang, "faq")}</h2>
-            {FAQ[lang].map((f, i) => <details key={i}><summary>{f.q}</summary><p>{f.a}</p></details>)}
-            <p>Site original : <a href="https://darkvpn.vercel.app/" target="_blank" rel="noreferrer">darkvpn.vercel.app</a> — Bot Telegram : @kad777bot</p>
+            {FAQ[lang].map((f, i) => <details key={i}><summary>{f.q}</summary><p style={{ fontSize: 14 }}>{f.a}</p></details>)}
+            <p style={{ fontSize: 13 }}>Site original : <a href="https://darkvpn.vercel.app/" target="_blank" rel="noreferrer">darkvpn.vercel.app</a> — Bot Telegram : @kad777bot</p>
           </section>
         )}
       </main>
       <p className="warn">⚠️ {t(lang, "localWarning")}</p>
       <footer className="foot">
         <p>© 2026 DARK VPN — DarkKad-vpn · Telegram : @kad777bot · {APP_VERSION_LABEL}</p>
+        <p><button className="small-btn" onClick={openDiag}>🔍 Autodiagnostic</button></p>
       </footer>
+      <nav className="tabbar" aria-label="Navigation principale">
+        <button className={tab === "create" ? "tab active" : "tab"} onClick={() => setTab("create")}><span className="ico">➕</span><span>Créer</span></button>
+        <button className={tab === "accounts" ? "tab active" : "tab"} onClick={() => setTab("accounts")}><span className="ico">📋</span><span>Comptes</span></button>
+        <button className={tab === "spaces" ? "tab active" : "tab"} onClick={() => setTab("spaces")}><span className="ico">📁</span><span>Espaces</span></button>
+        <button className={tab === "canal" ? "tab active" : "tab"} onClick={() => setTab("canal")}><span className="ico">📨</span><span>Canal</span>{unreadBadge !== null && <span className="badge">{unreadBadge}</span>}</button>
+        <button className={tab === "settings" ? "tab active" : "tab"} onClick={() => { setTab("settings"); setSettingsSub("main"); }}><span className="ico">⚙️</span><span>Réglages</span></button>
+      </nav>
+      {diagOpen && (
+        <div className="modal" onClick={() => setDiagOpen(false)}>
+          <div className="modalBox" onClick={(e) => e.stopPropagation()}>
+            <h3>🔍 Autodiagnostic — DarkKad-vpn</h3>
+            <p style={{ fontSize: 13 }}>Copie ce rapport et colle-le à Muse ou à une autre IA pour diagnostiquer l'application. Il ne contient aucun secret.</p>
+            <pre className="diag-pre">{diagText}</pre>
+            <div className="row" style={{ justifyContent: "center" }}>
+              <button className="primary" onClick={() => copy(diagText, "Rapport copié ✓")}>📋 Copier le rapport</button>
+              <button onClick={() => { download("darkkad-autodiagnostic.txt", diagText); say("Rapport téléchargé (.txt) ✓"); }}>⬇ Télécharger (.txt)</button>
+              <button onClick={() => setDiagOpen(false)}>{t(lang, "close")}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-// ---------- carte de compte ----------
+// ---------- carte de compte : repliée par défaut (~90 px), toucher pour déplier ----------
 function AccountCard(props: {
   acc: SavedAccount; lang: Lang; spaces: Space[]; selected: boolean; showPass: boolean;
   onToggleSelect: () => void; onTogglePass: () => void;
@@ -678,64 +892,76 @@ function AccountCard(props: {
   const { acc, lang } = props;
   const [qr, setQr] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (acc.link && (acc.link.startsWith("vless://") || acc.link.startsWith("vmess://") || acc.link.startsWith("trojan://") || acc.link.startsWith("ss://"))) {
       QRCode.toDataURL(acc.link, { width: 320, margin: 1 }).then(setQr).catch(() => setQr(""));
     } else setQr("");
   }, [acc.link]);
   const left = daysLeft(acc.expiresAt);
+  const pillClass = left <= 0 ? "pill red" : left <= 3 ? "pill yellow" : "pill green";
   return (
-    <article className="accCard">
-      <p>
-        <input type="checkbox" checked={props.selected} onChange={props.onToggleSelect} aria-label={t(lang, "select")} />
-        {" "}<button className="heart" onClick={() => props.onPatch({ favorite: !acc.favorite })} title={t(lang, "favorite")}>{acc.favorite ? "❤️" : "🤍"}</button>
-        {" "}<b>{acc.provider} — {acc.protocol}</b>
-        {acc.tested && <span> {acc.testStatus === "works" ? "✅ Ça marche" : acc.testStatus === "fails" ? "❌ Ça ne marche pas" : "🧪 Testé"}</span>}
-      </p>
-      <p>{acc.country} • {acc.serverHost}:{acc.port}</p>
-      <p>⏳ {left} {t(lang, "daysLeft")} — {t(lang, "expires")} : {fmtDate(acc.expiresAt)}</p>
-      <p>{t(lang, "username")} : {acc.username}</p>
-      <p>{t(lang, "password")} : {props.showPass ? acc.password : "••••••••"} <button onClick={props.onTogglePass}>{props.showPass ? t(lang, "hide") : t(lang, "show")}</button>
-        {" "}<button onClick={() => props.onCopy(acc.password, t(lang, "passCopied"))}>{t(lang, "copyPass")}</button></p>
-      {qr ? <p><img src={qr} alt="QR" width={160} /> <button onClick={() => window.open(qr, "_blank")}>{t(lang, "qrFull")}</button></p>
-        : <p>SSH : pas de QR, saisie manuelle</p>}
-      <label>📝 {t(lang, "note")}</label>
-      <input value={acc.note} onChange={(e) => props.onPatch({ note: e.target.value })} placeholder={t(lang, "notePh")} />
-      <div className="row">
-        {acc.link && <button onClick={() => props.onCopy(acc.link, t(lang, "linkCopied"))}>{t(lang, "copyLink")}</button>}
-        <button onClick={() => props.onSend(acc)}>{t(lang, "sendBot")}</button>
-        <button onClick={() => props.onDownload(`${acc.provider}-${acc.serverHost}.txt`, acc.config)}>⬇ .txt</button>
+    <article className={open ? "accCard open" : "accCard"} onClick={() => setOpen(!open)}>
+      <div className="card-top">
+        <input type="checkbox" checked={props.selected} onChange={props.onToggleSelect} onClick={(e) => e.stopPropagation()} aria-label={t(lang, "select")} style={{ width: "auto", minHeight: "auto", margin: 0 }} />
+        {" "}<button className="heart" onClick={(e) => { e.stopPropagation(); props.onPatch({ favorite: !acc.favorite }); }} title={t(lang, "favorite")}>{acc.favorite ? "❤️" : "🤍"}</button>
+        {" "}<span className="name">{acc.provider} — {acc.protocol}</span>
+        <span className={pillClass}>{left} j</span>
       </div>
-      <details><summary>🧪 {t(lang, "guidePhone")}</summary>
-        <ol>
-          <li>Ouvre NPV Tunnel sur ton téléphone (ou v2rayNG / NekoBox).</li>
-          <li>Touche « + » puis « Scanner le QR » (ou « Importer par QR »).</li>
-          <li>Scanne le QR de ce compte, puis touche le compte pour te connecter.</li>
-          <li>Dis ici si ça marche : boutons ci-dessous.</li>
-        </ol>
-      </details>
-      <div className="row">
-        <button onClick={() => props.onPatch({ tested: true, testStatus: "works", testedAt: Date.now() })}>✅ {t(lang, "works")}</button>
-        <button onClick={() => props.onPatch({ tested: true, testStatus: "fails", testedAt: Date.now() })}>❌ {t(lang, "fails")}</button>
-        <button onClick={() => props.onPatch({ tested: !acc.tested })}>{acc.tested ? t(lang, "toTest") : t(lang, "tested")}</button>
+      <p className="card-sub">{acc.country} • {acc.serverHost}:{acc.port}{acc.tested ? (acc.testStatus === "works" ? " ✅ Ça marche" : acc.testStatus === "fails" ? " ❌ Ça ne marche pas" : " 🧪 Testé") : ""}</p>
+      {left <= 3 && left > 0 && <p className="warn-line">Expire dans {left} jour(s) ⚠️</p>}
+      {left <= 0 && <p className="warn-line">Expiré ⚠️</p>}
+      <div className="acct-mid">
+        {qr ? <img className="qr-mini" src={qr} alt="QR" /> : <span className="noqr-note">Pas de QR (saisie manuelle)</span>}
+        <div className="btn-row">
+          {acc.link && <button className="small-btn" onClick={(e) => { e.stopPropagation(); props.onCopy(acc.link, t(lang, "linkCopied")); }}>📋 Copier</button>}
+          <button className="small-btn" onClick={(e) => { e.stopPropagation(); props.onSend(acc); }}>✈️ Envoyer</button>
+        </div>
       </div>
-      <div className="row">
-        {left <= 7 && <button onClick={props.onRenew}>🔄 {t(lang, "renew")}</button>}
-        <button onClick={props.onDuplicate}>📋 {t(lang, "duplicate")}</button>
-        <button onClick={() => props.onPatch({ archived: !acc.archived })}>{acc.archived ? "Désarchiver" : t(lang, "archive")}</button>
-        {!confirmDel ? <button onClick={() => setConfirmDel(true)}>🗑 {t(lang, "delete")}</button>
-          : <span>{t(lang, "confirmDeleteAccount")} <button onClick={props.onDelete}>Oui, supprimer</button> <button onClick={() => setConfirmDel(false)}>Annuler</button></span>}
+      <div className="acct-details" onClick={(e) => e.stopPropagation()}>
+        <div className="detail-line">{t(lang, "username")} : {acc.username}</div>
+        <div className="detail-line">{t(lang, "password")} : {props.showPass ? acc.password : "••••••••"} <button className="show-btn" onClick={props.onTogglePass}>{props.showPass ? t(lang, "hide") : t(lang, "show")}</button>
+          {" "}<button className="show-btn" onClick={() => props.onCopy(acc.password, t(lang, "passCopied"))}>{t(lang, "copyPass")}</button></div>
+        <div className="detail-line">⏳ {left} {t(lang, "daysLeft")} — {t(lang, "expires")} : {fmtDate(acc.expiresAt)}</div>
+        {qr && <p><img src={qr} alt="QR" width={160} /> <button className="small-btn" onClick={() => window.open(qr, "_blank")}>{t(lang, "qrFull")}</button></p>}
+        <label>📝 {t(lang, "note")}</label>
+        <input value={acc.note} onChange={(e) => props.onPatch({ note: e.target.value })} placeholder={t(lang, "notePh")} />
+        <div className="btn-row">
+          {acc.link && <button className="small-btn" onClick={() => props.onCopy(acc.link, t(lang, "linkCopied"))}>{t(lang, "copyLink")}</button>}
+          <button className="small-btn" onClick={() => props.onSend(acc)}>{t(lang, "sendBot")}</button>
+          <button className="small-btn" onClick={() => props.onDownload(`${acc.provider}-${acc.serverHost}.txt`, acc.config)}>⬇ .txt</button>
+        </div>
+        <details><summary>🧪 {t(lang, "guidePhone")}</summary>
+          <ol style={{ fontSize: 13 }}>
+            <li>Ouvre NPV Tunnel sur ton téléphone (ou v2rayNG / NekoBox).</li>
+            <li>Touche « + » puis « Scanner le QR » (ou « Importer par QR »).</li>
+            <li>Scanne le QR de ce compte, puis touche le compte pour te connecter.</li>
+            <li>Dis ici si ça marche : boutons ci-dessous.</li>
+          </ol>
+        </details>
+        <div className="btn-row">
+          <button className="small-btn" onClick={() => props.onPatch({ tested: true, testStatus: "works", testedAt: Date.now() })}>✅ {t(lang, "works")}</button>
+          <button className="small-btn" onClick={() => props.onPatch({ tested: true, testStatus: "fails", testedAt: Date.now() })}>❌ {t(lang, "fails")}</button>
+          <button className="small-btn" onClick={() => props.onPatch({ tested: !acc.tested })}>{acc.tested ? t(lang, "toTest") : t(lang, "tested")}</button>
+        </div>
+        <div className="btn-row">
+          {left <= 7 && <button className="small-btn" onClick={props.onRenew}>🔄 {t(lang, "renew")}</button>}
+          <button className="small-btn" onClick={props.onDuplicate}>📋 {t(lang, "duplicate")}</button>
+          <button className="small-btn" onClick={() => props.onPatch({ archived: !acc.archived })}>{acc.archived ? "Désarchiver" : t(lang, "archive")}</button>
+          {!confirmDel ? <button className="small-btn" onClick={() => setConfirmDel(true)}>🗑 {t(lang, "delete")}</button>
+            : <span style={{ fontSize: 13 }}>{t(lang, "confirmDeleteAccount")} <button className="small-btn" onClick={props.onDelete}>Oui, supprimer</button> <button className="small-btn" onClick={() => setConfirmDel(false)}>Annuler</button></span>}
+        </div>
+        <label>📁 Déplacer vers un espace</label>
+        <div className="btn-row">
+          {props.spaces.map((s) => (
+            acc.spaceIds.includes(s.id)
+              ? <button className="small-btn" key={s.id} onClick={() => props.onPatch({ spaceIds: acc.spaceIds.filter((x) => x !== s.id) })}>✕ Retirer de {s.name}</button>
+              : <button className="small-btn" key={s.id} onClick={() => props.onPatch({ spaceIds: [...acc.spaceIds, s.id] })}>📁 Déplacer vers {s.name}</button>
+          ))}
+          {props.spaces.length === 0 && <span style={{ fontSize: 13 }}>Aucun espace personnalisé pour le moment.</span>}
+        </div>
+        {acc.testedAt > 0 && <p style={{ fontSize: 13 }}>Testé le {fmtDate(acc.testedAt)}</p>}
       </div>
-      <label>📁 Déplacer vers un espace</label>
-      <div className="row">
-        {props.spaces.map((s) => (
-          acc.spaceIds.includes(s.id)
-            ? <button key={s.id} onClick={() => props.onPatch({ spaceIds: acc.spaceIds.filter((x) => x !== s.id) })}>✕ Retirer de {s.name}</button>
-            : <button key={s.id} onClick={() => props.onPatch({ spaceIds: [...acc.spaceIds, s.id] })}>📁 Déplacer vers {s.name}</button>
-        ))}
-        {props.spaces.length === 0 && <span>Aucun espace personnalisé pour le moment.</span>}
-      </div>
-      {acc.testedAt > 0 && <p>Testé le {fmtDate(acc.testedAt)}</p>}
     </article>
   );
 }
