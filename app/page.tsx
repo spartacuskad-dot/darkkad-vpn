@@ -295,7 +295,6 @@ export default function Home() {
       <nav className="nav">{nav.map((n) => <button key={n.id} className={tab === n.id ? "active" : ""} onClick={() => setTab(n.id)}>{n.label}</button>)}</nav>
       {toast && <div className="toast">{toast}</div>}
       <main className="wrap">
-        <p className="warn">⚠️ {t(lang, "localWarning")}</p>
         {tab === "create" && (
           <section>
             <h2>{t(lang, "create")}</h2>
@@ -612,6 +611,7 @@ export default function Home() {
           </section>
         )}
       </main>
+      <p className="warn">⚠️ {t(lang, "localWarning")}</p>
       <footer className="foot">
         <p>© 2026 DARK VPN — DarkKad-vpn · Telegram : @kad777bot · {APP_VERSION_LABEL}</p>
       </footer>
