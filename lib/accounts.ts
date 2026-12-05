@@ -12,6 +12,7 @@ export interface SavedAccount {
   archived: boolean; spaceIds: string[];
   real?: boolean; // true = vrai compte créé via l'API du site original (v1.1.0)
   reminded3?: boolean; reminded1?: boolean;
+  remind?: boolean; // false = pas de rappel pour ce compte (défaut : oui)
 }
 export interface Space { id: string; name: string; createdAt: number }
 export interface ChannelSource {

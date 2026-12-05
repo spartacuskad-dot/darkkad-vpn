@@ -31,9 +31,10 @@ export async function POST(req: NextRequest) {
     const serverHost = String(a.serverHost || "").slice(0, 120);
     const expiresAt = Number(a.expiresAt) || 0;
     const archived = a.archived === true;
-    await sql`INSERT INTO saved_accounts (id, provider, protocol, country, server_host, expires_at, archived, created_at)
-      VALUES (${a.id}, ${provider}, ${protocol}, ${country}, ${serverHost}, ${expiresAt}, ${archived}, ${Date.now()})
-      ON CONFLICT (id) DO UPDATE SET provider = EXCLUDED.provider, protocol = EXCLUDED.protocol, country = EXCLUDED.country, server_host = EXCLUDED.server_host, expires_at = EXCLUDED.expires_at, archived = EXCLUDED.archived`;
+    const remind = a.remind !== false;
+    await sql`INSERT INTO saved_accounts (id, provider, protocol, country, server_host, expires_at, archived, remind, created_at)
+      VALUES (${a.id}, ${provider}, ${protocol}, ${country}, ${serverHost}, ${expiresAt}, ${archived}, ${remind}, ${Date.now()})
+      ON CONFLICT (id) DO UPDATE SET provider = EXCLUDED.provider, protocol = EXCLUDED.protocol, country = EXCLUDED.country, server_host = EXCLUDED.server_host, expires_at = EXCLUDED.expires_at, archived = EXCLUDED.archived, remind = EXCLUDED.remind`;
     upserted++;
   }
   for (const id of deletedIds) {

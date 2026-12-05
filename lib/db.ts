@@ -123,4 +123,6 @@ export async function initDb(): Promise<void> {
   await withTimeout(pool.query("ALTER TABLE telegram_settings ADD COLUMN IF NOT EXISTS dnd BOOLEAN DEFAULT FALSE"));
   // Migration : heure du rappel réglable (heure d'Alger, 0-23).
   await withTimeout(pool.query("ALTER TABLE telegram_settings ADD COLUMN IF NOT EXISTS reminder_hour INT DEFAULT 9"));
+  // Migration : rappel par compte (la liste personnalisée des rappels).
+  await withTimeout(pool.query("ALTER TABLE saved_accounts ADD COLUMN IF NOT EXISTS remind BOOLEAN DEFAULT TRUE"));
 }

@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   if (algiersHour !== reminderHour) {
     return NextResponse.json({ ok: true, skipped: true, hour: algiersHour, reminderHour, checked: 0, due3: 0, due1: 0, sent: 0 });
   }
-  const q = await sql`SELECT * FROM saved_accounts WHERE archived = FALSE`;
+  const q = await sql`SELECT * FROM saved_accounts WHERE archived = FALSE AND remind IS DISTINCT FROM FALSE`;
   const rows = q.rows;
   let due3 = 0, due1 = 0, sent = 0;
   const now = Date.now();

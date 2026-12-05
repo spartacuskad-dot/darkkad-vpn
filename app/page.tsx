@@ -199,7 +199,7 @@ export default function Home() {
   // rappels J-3/J-1. À l'ouverture et à chaque changement de comptes.
   useEffect(() => {
     if (!loaded) return;
-    const list = accounts.map((a) => ({ id: a.id, provider: a.provider, protocol: a.protocol, country: a.country, serverHost: a.serverHost, expiresAt: a.expiresAt, archived: a.archived }));
+    const list = accounts.map((a) => ({ id: a.id, provider: a.provider, protocol: a.protocol, country: a.country, serverHost: a.serverHost, expiresAt: a.expiresAt, archived: a.archived, remind: a.remind !== false }));
     const gone = deletedIdsRef.current;
     deletedIdsRef.current = [];
     fetch("/api/accounts/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accounts: list, deletedIds: gone }) })
@@ -823,6 +823,7 @@ export default function Home() {
     lines.push(`- Comptes sauvegardés : ${accounts.length} (favoris : ${accounts.filter((a) => a.favorite).length}, testés : ${accounts.filter((a) => a.tested).length}, bientôt expirés : ${expiring.length}, expirés : ${accounts.filter((a) => a.expiresAt <= Date.now()).length}, archivés : ${accounts.filter((a) => a.archived).length})`);
     lines.push(`- Comptes réels (API du site original) : ${accounts.filter((a) => a.real).length} / ${accounts.length} — mode de création : ${realMode ? "réel (API)" : "local (test)"}`);
     lines.push(`- Synchro des comptes (rappels J-3/J-1) : dernière synchro ${lastSync || "jamais"} — ${accounts.length} compte(s) envoyé(s) au serveur (sans identifiant, sans mot de passe, sans lien)`);
+    lines.push(`- Comptes avec rappel activé : ${accounts.filter((a) => a.remind !== false).length} / ${accounts.length}`);
     lines.push(`- Catalogue du site original : ${apiCatalog ? `chargé (${apiCatalog.sites.length} fournisseurs)` : "non chargé"} — pays chargés : ${apiCountries.length} — serveurs chargés : ${apiServers.length}`);
     lines.push(`- Choix réel actuel : fournisseur ${apiSite || "—"} / service ${apiService || "—"} / pays ${apiCountryObj ? countryLabel(apiCountryObj) : (apiCountry || "—")} / serveur n° ${apiServerIdx}`);
     lines.push(`- Dernier message de l'API du site : ${apiMsg || apiCatalogError || "aucun"}`);
@@ -1253,6 +1254,19 @@ export default function Home() {
               {Array.from({ length: 24 }, (_, h) => (<option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>))}
             </select>
             <p className="note">{t(lang, "reminderHourNote")}</p>
+            <h3>{t(lang, "remindList")}</h3>
+            {accounts.length === 0 ? (
+              <p className="note">{t(lang, "noAccount")}</p>
+            ) : (
+              <>
+                <div className="row">
+                  <button onClick={() => { accounts.filter((a) => a.testStatus === "works").forEach((a) => patchAccount(a.id, { remind: true })); }}>{t(lang, "remindWorks")}</button>
+                </div>
+                {accounts.map((a) => (
+                  <label key={a.id}><input type="checkbox" checked={a.remind !== false} onChange={(e) => patchAccount(a.id, { remind: e.target.checked })} style={{ width: "auto", minHeight: "auto", margin: 0 }} /> {a.provider} — {a.protocol} ({a.country}) · {a.serverHost}{a.testStatus === "works" ? " ✓" : ""}</label>
+                ))}
+              </>
+            )}
             <label>{t(lang, "siteToken")}</label>
             <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
             <p className="note">{t(lang, "siteTokenHint")}</p>
