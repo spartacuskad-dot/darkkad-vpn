@@ -10,6 +10,7 @@ export interface SavedAccount {
   createdAt: number; favorite: boolean; tested: boolean;
   testStatus: "" | "works" | "fails"; testedAt: number; note: string;
   archived: boolean; spaceIds: string[];
+  real?: boolean; // true = vrai compte créé via l'API du site original (v1.1.0)
   reminded3?: boolean; reminded1?: boolean;
 }
 export interface Space { id: string; name: string; createdAt: number }

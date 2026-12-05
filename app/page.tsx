@@ -4,7 +4,8 @@ import QRCode from "qrcode";
 import { COUNTRIES, PROTOCOL_FAMILIES, PROVIDERS, PROTOCOLS, TOTAL_COUNTRIES, TOTAL_PROVIDERS, TOTAL_SERVERS, countryByCode, protocolByKey, providerById } from "@/lib/catalog";
 import { FAQ, I18N, LANGS, t, type Lang } from "@/lib/i18n";
 import { APP_VERSION_LABEL } from "@/lib/version";
-import { daysLeft, generateAccount, uid, type ChannelMessage, type ChannelSource, type HistoryEntry, type SavedAccount, type SendEntry, type Space } from "@/lib/accounts";
+import { daysLeft, detectConfigLink, generateAccount, uid, type ChannelMessage, type ChannelSource, type HistoryEntry, type SavedAccount, type SendEntry, type Space } from "@/lib/accounts";
+import type { ApiCatalog, ApiCountry, ApiCreateResponse, ApiServer } from "@/lib/siteApi";
 
 // ---------- persistance locale (navigateur) ----------
 // Sans base de données, tout est ici. Avec Vercel Postgres, le
@@ -55,6 +56,32 @@ export default function Home() {
   const [result, setResult] = useState<SavedAccount | null>(null);
   const [qr, setQr] = useState("");
   const [qrFull, setQrFull] = useState(false);
+
+  // --- création d'un VRAI compte via l'API du site original (v1.1.0) ---
+  // Tout vient du catalogue du site : fournisseurs, services, pays, serveurs.
+  // Le jeton reste dans le navigateur ; le serveur ne fait que le relayer.
+  const [realMode, setRealMode] = useState(false);
+  const [apiCatalog, setApiCatalog] = useState<ApiCatalog | null>(null);
+  const [apiCatalogBusy, setApiCatalogBusy] = useState(false);
+  const [apiCatalogError, setApiCatalogError] = useState("");
+  const [apiSite, setApiSite] = useState("");
+  const [apiService, setApiService] = useState("");
+  const [apiRegion, setApiRegion] = useState("");
+  const [apiCountries, setApiCountries] = useState<ApiCountry[]>([]);
+  const [apiCountry, setApiCountry] = useState("");
+  const [apiServers, setApiServers] = useState<ApiServer[]>([]);
+  const [apiServerIdx, setApiServerIdx] = useState(0);
+  const [apiListBusy, setApiListBusy] = useState(false);
+  const [apiBusy, setApiBusy] = useState(false);
+  const [apiMsg, setApiMsg] = useState("");
+  const [apiAutoCreds, setApiAutoCreds] = useState(true);
+  const [apiUsername, setApiUsername] = useState("");
+  const [apiPassword, setApiPassword] = useState("");
+  const [apiSni, setApiSni] = useState("");
+  const [apiVkProtocol, setApiVkProtocol] = useState("");
+  const apiSiteObj = apiCatalog?.sites.find((s) => s.key === apiSite);
+  const apiCountryObj = apiCountries.find((c) => (c.slug || c.code) === apiCountry);
+  const apiServerObj = apiServers[apiServerIdx];
 
   // --- mes comptes ---
   const [accSearch, setAccSearch] = useState("");
@@ -211,6 +238,179 @@ export default function Home() {
     setAccounts((prev) => [acc, ...prev]);
     setResult(acc);
     say("Compte créé ✓");
+  }
+
+  // ---------- création d'un VRAI compte via l'API du site original ----------
+  // Le catalogue, les pays et les serveurs viennent du site original.
+  // Le jeton est envoyé au serveur qui le relaie (jamais stocké).
+  function apiErrorText(d: { error?: string }): string {
+    if (d.error === "invalid_token") return t(lang, "siteTokenInvalid");
+    if (d.error === "empty" || d.error === "invalid_format") return t(lang, "siteTokenInvalidFormat");
+    if (d.error === "unreachable") return t(lang, "siteTokenUnknown");
+    return t(lang, "realCatalogError");
+  }
+  function detailsToObj(details?: Record<string, unknown> | [string, unknown][]): Record<string, unknown> {
+    if (!details) return {};
+    if (Array.isArray(details)) { const o: Record<string, unknown> = {}; for (const [k, v] of details) o[String(k)] = v; return o; }
+    return details;
+  }
+  function strVal(o: Record<string, unknown>, keys: string[]): string {
+    for (const k of keys) { const v = o[k]; if (typeof v === "string" && v) return v; }
+    return "";
+  }
+  function parseDays(v: unknown): number | null {
+    if (typeof v === "number" && v > 0) return Math.round(v);
+    if (typeof v === "string") { const m = v.match(/(\d+)/); if (m) return parseInt(m[1], 10); }
+    return null;
+  }
+  function parsePort(link: string): number | null {
+    const m = link.match(/@[^:/]+:(\d+)/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+  async function loadApiCatalog() {
+    if (!siteToken) { setApiCatalogError(t(lang, "realNeedToken")); return; }
+    setApiCatalogBusy(true); setApiCatalogError(""); setApiMsg("");
+    try {
+      const res = await fetch("/api/site/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken }) });
+      const d = await res.json();
+      if (!d.ok || !Array.isArray(d.sites) || d.sites.length === 0) {
+        setApiCatalog(null); setApiCatalogError(apiErrorText(d));
+        logError(`Catalogue du site original : ${d.error || "échec"}`);
+      } else {
+        const cat = d as ApiCatalog;
+        setApiCatalog(cat);
+        const first = cat.sites[0];
+        setApiSite(first.key);
+        setApiService(first.services[0]?.slug || "");
+        const regions = cat.sshs8_regions || [];
+        if (first.key === "sshs8" && regions[0]) setApiRegion(regions[0].slug);
+        // Charge les pays du premier fournisseur tout de suite.
+        if (first.key !== "vpnkeep") {
+          loadApiCountries(first.key, first.services[0]?.slug || "", first.key === "sshs8" ? regions[0]?.slug : undefined);
+        } else {
+          const protos = cat.vpnkeep_protocols || [];
+          const firstProto = protos[0] || "";
+          setApiVkProtocol(firstProto);
+          setApiServers((cat.vpnkeep_servers?.[firstProto] as ApiServer[]) || []);
+          setApiServerIdx(0);
+        }
+      }
+    } catch { setApiCatalog(null); setApiCatalogError(t(lang, "siteTokenUnknown")); }
+    setApiCatalogBusy(false);
+  }
+  async function loadApiCountries(siteKey: string, service: string, region?: string) {
+    setApiListBusy(true); setApiCountries([]); setApiServers([]); setApiCountry(""); setApiServerIdx(0);
+    try {
+      const res = await fetch("/api/site/countries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken, site: siteKey, service, ...(region ? { region } : {}) }) });
+      const d = await res.json();
+      if (!d.ok || !Array.isArray(d.countries)) { setApiMsg(apiErrorText(d)); logError(`Pays du site original : ${d.error || "échec"}`); }
+      else {
+        const list = d.countries as ApiCountry[];
+        setApiCountries(list);
+        const first = list[0];
+        if (first) { setApiCountry(first.slug || first.code); loadApiServers(siteKey, service, first); }
+      }
+    } catch { setApiMsg(t(lang, "siteTokenUnknown")); }
+    setApiListBusy(false);
+  }
+  async function loadApiServers(siteKey: string, service: string, country: ApiCountry) {
+    setApiListBusy(true); setApiServers([]); setApiServerIdx(0);
+    try {
+      const countryVal = siteKey === "v2nodes" ? country.code : country.slug;
+      const res = await fetch("/api/site/servers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken, site: siteKey, service, country: countryVal, ...(country.url ? { country_url: country.url } : {}) }) });
+      const d = await res.json();
+      if (!d.ok || !Array.isArray(d.servers)) { setApiMsg(apiErrorText(d)); logError(`Serveurs du site original : ${d.error || "échec"}`); }
+      else setApiServers((d.servers as ApiServer[]).filter((s) => s && s.host));
+    } catch { setApiMsg(t(lang, "siteTokenUnknown")); }
+    setApiListBusy(false);
+  }
+  function pickApiSite(key: string) {
+    const site = apiCatalog?.sites.find((s) => s.key === key);
+    if (!site) return;
+    setApiSite(key);
+    const svc = site.services[0]?.slug || "";
+    setApiService(svc);
+    setApiMsg("");
+    if (key === "vpnkeep") {
+      const protos = apiCatalog?.vpnkeep_protocols || [];
+      const firstProto = protos[0] || "";
+      setApiVkProtocol(firstProto);
+      setApiServers((apiCatalog?.vpnkeep_servers?.[firstProto] as ApiServer[]) || []);
+      setApiServerIdx(0);
+      setApiCountries([]);
+      setApiCountry("");
+    } else {
+      const regions = apiCatalog?.sshs8_regions || [];
+      const region = key === "sshs8" ? (regions[0]?.slug || "") : undefined;
+      if (key === "sshs8") setApiRegion(region || "");
+      loadApiCountries(key, svc, region);
+    }
+  }
+  function pickApiService(slug: string) {
+    setApiService(slug); setApiMsg("");
+    loadApiCountries(apiSite, slug, apiSite === "sshs8" ? apiRegion : undefined);
+  }
+  function pickApiCountry(slugOrCode: string) {
+    setApiCountry(slugOrCode); setApiMsg("");
+    const c = apiCountries.find((x) => (x.slug || x.code) === slugOrCode);
+    if (c) loadApiServers(apiSite, apiService, c);
+  }
+  function pickApiVkProtocol(proto: string) {
+    setApiVkProtocol(proto); setApiMsg("");
+    setApiServers((apiCatalog?.vpnkeep_servers?.[proto] as ApiServer[]) || []);
+    setApiServerIdx(0);
+  }
+  async function createRealAccount() {
+    if (!apiSiteObj || !apiServerObj || apiBusy) return;
+    setApiBusy(true); setApiMsg(t(lang, "realCreating"));
+    try {
+      const isVk = apiSite === "vpnkeep";
+      const countryVal = isVk
+        ? (apiServerObj.slug || apiServerObj.name)
+        : apiSite === "v2nodes"
+          ? (apiCountryObj?.code || apiCountry)
+          : (apiCountryObj?.slug || apiCountry);
+      const payload: Record<string, unknown> = {
+        token: siteToken,
+        site: apiSite,
+        service: isVk ? apiVkProtocol : apiService,
+        country: countryVal,
+        server: apiServerObj,
+        server_idx: apiServerIdx,
+        servers: apiServers,
+        username: apiAutoCreds ? "auto" : apiUsername,
+        password: apiAutoCreds ? "auto" : apiPassword,
+        sni_bug: apiSni || "",
+      };
+      if (isVk) payload.vk_slug = apiServerObj.slug;
+      const res = await fetch("/api/site/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const d = (await res.json()) as ApiCreateResponse & { error?: string };
+      if (!d.ok) { setApiMsg(apiErrorText(d)); logError(`Création du vrai compte : ${d.error || "échec"}`); }
+      else if (!d.result?.success) { setApiMsg(d.result?.message || t(lang, "realFailed")); logError(`Création du vrai compte refusée : ${d.result?.message || d.error || "échec"}`); }
+      else {
+        const details = detailsToObj(d.result.details);
+        const texts = [...(d.result.configs || []), ...(d.result.payloads || [])].filter((x) => typeof x === "string" && x);
+        const link = texts.map((x) => detectConfigLink(x)).find(Boolean) || texts.find((x) => /^(vless|vmess|trojan|ss):\/\//.test(x)) || "";
+        const configText = texts.join("\n\n") || link;
+        const username = strVal(details, ["username", "user", "login"]) || (apiAutoCreds ? "" : apiUsername);
+        const password = strVal(details, ["password", "pass"]) || (apiAutoCreds ? "" : apiPassword);
+        const days = parseDays(details.validity ?? details.expire ?? apiServerObj.validity) ?? providerById(apiSite)?.days ?? 30;
+        const port = parsePort(link) ?? 443;
+        const protoLabel = isVk ? (apiVkProtocol || apiService) : (apiSiteObj.services.find((s) => s.slug === apiService)?.label || apiService || "—");
+        const countryLabel = isVk ? (apiServerObj.name || "—") : (apiCountryObj?.label || apiCountryObj?.name || apiCountry);
+        const acc: SavedAccount = {
+          id: uid(), provider: apiSiteObj.name, protocol: protoLabel, country: countryLabel,
+          serverHost: apiServerObj.host, port, username, password,
+          config: configText, link, days, expiresAt: Date.now() + days * 24 * 60 * 60 * 1000, createdAt: Date.now(),
+          favorite: false, tested: false, testStatus: "", testedAt: 0, note: "", archived: false, spaceIds: [], real: true,
+        };
+        setAccounts((prev) => [acc, ...prev]);
+        setResult(acc);
+        setApiMsg(t(lang, "realCreated"));
+        say(t(lang, "realCreated"));
+      }
+    } catch { setApiMsg(t(lang, "siteTokenUnknown")); logError("Création du vrai compte : pas de réponse du serveur."); }
+    setApiBusy(false);
   }
 
   function deleteAccount(id: string) {
@@ -434,6 +634,7 @@ export default function Home() {
     lines.push("");
     lines.push("## Compteurs");
     lines.push(`- Comptes sauvegardés : ${accounts.length} (favoris : ${accounts.filter((a) => a.favorite).length}, testés : ${accounts.filter((a) => a.tested).length}, bientôt expirés : ${expiring.length}, expirés : ${accounts.filter((a) => a.expiresAt <= Date.now()).length}, archivés : ${accounts.filter((a) => a.archived).length})`);
+    lines.push(`- Comptes réels (API du site original) : ${accounts.filter((a) => a.real).length} / ${accounts.length} — mode de création : ${realMode ? "réel (API)" : "local (test)"}`);
     lines.push(`- Espaces personnalisés : ${spaces.length}${spaces.length ? " (" + spaces.map((s) => s.name).join(", ") + ")" : ""}`);
     lines.push(`- Messages du Canal : ${canal.length} (non lus : ${unreadCount})`);
     lines.push(`- Historique des comptes supprimés : ${history.length} entrée(s)`);
@@ -487,8 +688,14 @@ export default function Home() {
         {tab === "create" && (
           <section>
             <h2>{t(lang, "create")}</h2>
-            <p className="note muted" style={{ margin: "2px 0 0" }}>{TOTAL_PROVIDERS} fournisseurs · {TOTAL_SERVERS} serveurs · {TOTAL_COUNTRIES} pays</p>
-            <p className="field-label">{t(lang, "provider")}</p>
+            <p className="note muted" style={{ margin: "2px 0 0" }}>{realMode && apiCatalog ? `${apiCatalog.sites.length} fournisseurs (site original)` : `${TOTAL_PROVIDERS} fournisseurs · ${TOTAL_SERVERS} serveurs · ${TOTAL_COUNTRIES} pays`}</p>
+            <div className="chip-row" style={{ marginTop: 10 }}>
+              <button className={realMode ? "chip active" : "chip"} onClick={() => { setRealMode(true); if (!apiCatalog && !apiCatalogBusy) loadApiCatalog(); }}>✓ {t(lang, "realMode")}</button>
+              <button className={!realMode ? "chip active" : "chip"} onClick={() => setRealMode(false)}>{t(lang, "localMode")}</button>
+            </div>
+            {realMode && !siteToken && <p className="warn-line" style={{ marginTop: 8 }}>{t(lang, "realNeedToken")}</p>}
+            {!realMode && <p className="field-label">{t(lang, "provider")}</p>}
+            {!realMode && (<>
             <div className="chip-row">{PROVIDERS.map((p) => (
               <button key={p.id} className={providerId === p.id ? "chip active" : "chip"} onClick={() => { setProviderId(p.id); setProtocolKey(p.protocols[0]); setServerHost(""); }}>
                 {p.name} · {p.days} j
@@ -519,6 +726,86 @@ export default function Home() {
             <div className="cta-sticky">
               <button className="cta" disabled={servers.length === 0} onClick={() => createAccount()}>{t(lang, "createBtn")}</button>
             </div>
+            </>)}
+            {realMode && (
+              <>
+                <p className="note" style={{ marginTop: 8 }}>{t(lang, "realNote")}</p>
+                {siteToken && !apiCatalog && (
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="small-btn" disabled={apiCatalogBusy} onClick={loadApiCatalog}>{apiCatalogBusy ? t(lang, "realLoadingCatalog") : t(lang, "refresh")}</button>
+                  </div>
+                )}
+                {apiCatalogError && <p className="warn-line">{apiCatalogError}</p>}
+                {apiCatalog && (
+                  <>
+                    <p className="field-label">{t(lang, "provider")}</p>
+                    <div className="chip-row">{apiCatalog.sites.map((s) => (
+                      <button key={s.key} className={apiSite === s.key ? "chip active" : "chip"} onClick={() => pickApiSite(s.key)}>{s.name}</button>))}</div>
+                    {apiSite !== "vpnkeep" && (
+                      <>
+                        <p className="field-label">{t(lang, "realService")}</p>
+                        <div className="chip-row">{(apiSiteObj?.services || []).map((s) => (
+                          <button key={s.slug} className={apiService === s.slug ? "chip active" : "chip"} onClick={() => pickApiService(s.slug)}>{s.label}</button>))}</div>
+                      </>
+                    )}
+                    {apiSite === "sshs8" && apiCatalog.sshs8_regions && apiCatalog.sshs8_regions.length > 0 && (
+                      <>
+                        <p className="field-label">{t(lang, "realRegion")}</p>
+                        <div className="select-wrap">
+                          <select className="field" value={apiRegion} onChange={(e) => { setApiRegion(e.target.value); setApiMsg(""); loadApiCountries(apiSite, apiService, e.target.value); }}>
+                            {apiCatalog.sshs8_regions.map((r) => <option key={r.slug} value={r.slug}>{r.label}</option>)}
+                          </select>
+                        </div>
+                      </>
+                    )}
+                    {apiSite === "vpnkeep" && apiCatalog.vpnkeep_protocols && apiCatalog.vpnkeep_protocols.length > 0 && (
+                      <>
+                        <p className="field-label">{t(lang, "protocol")}</p>
+                        <div className="select-wrap">
+                          <select className="field" value={apiVkProtocol} onChange={(e) => pickApiVkProtocol(e.target.value)}>
+                            {apiCatalog.vpnkeep_protocols.map((p) => <option key={p} value={p}>{p}</option>)}
+                          </select>
+                        </div>
+                      </>
+                    )}
+                    {apiSite !== "vpnkeep" && (
+                      <>
+                        <p className="field-label">{t(lang, "country")}</p>
+                        <div className="select-wrap">
+                          <select className="field" value={apiCountry} disabled={apiListBusy || apiCountries.length === 0} onChange={(e) => pickApiCountry(e.target.value)}>
+                            {apiCountries.map((c) => <option key={c.slug || c.code} value={c.slug || c.code}>{c.label || c.name} ({c.code})</option>)}
+                          </select>
+                        </div>
+                      </>
+                    )}
+                    <p className="field-label">{t(lang, "server")}</p>
+                    <div className="select-wrap">
+                      <select className="field" value={String(apiServerIdx)} disabled={apiListBusy || apiServers.length === 0} onChange={(e) => setApiServerIdx(Number(e.target.value))}>
+                        {apiServers.map((s, i) => <option key={`${s.host}-${i}`} value={String(i)}>{s.name || s.host}{s.online === false ? " — hors ligne" : ""}{s.full ? " — complet" : ""}{s.validity ? ` — ${s.validity}` : ""}</option>)}
+                      </select>
+                    </div>
+                    {apiServers.length === 0 && !apiListBusy && <p>{t(lang, "realNoServer")}</p>}
+                    <label className="field-label" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input type="checkbox" checked={apiAutoCreds} onChange={(e) => setApiAutoCreds(e.target.checked)} style={{ width: "auto", minHeight: "auto", margin: 0 }} /> {t(lang, "realAutoCreds")}
+                    </label>
+                    {!apiAutoCreds && (
+                      <>
+                        <p className="field-label">{t(lang, "realUsername")}</p>
+                        <input className="field" value={apiUsername} onChange={(e) => setApiUsername(e.target.value)} placeholder="dark…" />
+                        <p className="field-label">{t(lang, "realPassword")}</p>
+                        <input className="field" type="password" value={apiPassword} onChange={(e) => setApiPassword(e.target.value)} />
+                      </>
+                    )}
+                    <p className="field-label">{t(lang, "realSni")}</p>
+                    <input className="field" value={apiSni} onChange={(e) => setApiSni(e.target.value)} placeholder="ex. cdn.example.com" />
+                    <div className="cta-sticky">
+                      <button className="cta" disabled={!apiServerObj || apiBusy || apiListBusy} onClick={createRealAccount}>{apiBusy ? t(lang, "realCreating") : t(lang, "realCreateBtn")}</button>
+                    </div>
+                    {apiMsg && <p className="note" style={{ marginTop: 8 }}>{apiMsg}</p>}
+                  </>
+                )}
+              </>
+            )}
             {result && <ResultCard acc={result} qr={qr} lang={lang} onCopy={copy} onDownload={download} onSend={sendViaBot} onQrFull={() => setQrFull(true)} onTest={(r) => patchAccount(result.id, { tested: true, testStatus: r, testedAt: Date.now() })} />}
             {qrFull && result?.link && (
               <div className="modal" onClick={() => setQrFull(false)}>
@@ -906,6 +1193,7 @@ function AccountCard(props: {
         <input type="checkbox" checked={props.selected} onChange={props.onToggleSelect} onClick={(e) => e.stopPropagation()} aria-label={t(lang, "select")} style={{ width: "auto", minHeight: "auto", margin: 0 }} />
         {" "}<button className="heart" onClick={(e) => { e.stopPropagation(); props.onPatch({ favorite: !acc.favorite }); }} title={t(lang, "favorite")}>{acc.favorite ? "❤️" : "🤍"}</button>
         {" "}<span className="name">{acc.provider} — {acc.protocol}</span>
+        {acc.real && <span className="pill green">✓ {t(lang, "realBadge")}</span>}
         <span className={pillClass}>{left} j</span>
       </div>
       <p className="card-sub">{acc.country} • {acc.serverHost}:{acc.port}{acc.tested ? (acc.testStatus === "works" ? " ✅ Ça marche" : acc.testStatus === "fails" ? " ❌ Ça ne marche pas" : " 🧪 Testé") : ""}</p>
