@@ -439,11 +439,16 @@ export default function Home() {
     setApiBusy(true); setApiMsg(t(lang, "realCreating"));
     try {
       const isVk = apiSite === "vpnkeep";
-      // Comme le script officiel : si un serveur ne répond pas, on essaie le suivant (3 essais max).
+      // Règle reprise du rapport de Claude (matrice de fusion) : on ne réessaie
+      // JAMAIS après un résultat incertain (pas de réponse) — le compte a
+      // peut-être déjà été créé, une nouvelle tentative ferait un doublon.
+      // On ne bascule vers le serveur suivant que quand le site a RÉPONDU
+      // que ce serveur a échoué (result.success === false).
       const startIdx = apiServerIdx;
       const tried: number[] = [];
       let done: ApiCreateResponse | null = null;
       let lastErr = "";
+      let uncertain = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const idx = startIdx + attempt;
         const srv = apiServers[idx];
@@ -469,15 +474,36 @@ export default function Home() {
           sni_bug: apiSni || "",
         };
         if (isVk) payload.vk_slug = srv.slug;
-        const res = await fetch("/api/site/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-        const d = (await res.json()) as ApiCreateResponse & { error?: string };
-        if (!d.ok) { lastErr = apiErrorText(d); logError(`Création du vrai compte : ${d.error || "échec"}`); continue; }
+        let d: ApiCreateResponse & { error?: string };
+        try {
+          const res = await fetch("/api/site/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          d = (await res.json()) as ApiCreateResponse & { error?: string };
+        } catch {
+          // Pas de réponse du tout : résultat incertain, on ARRÊTE (pas de doublon).
+          uncertain = true;
+          logError("Création du vrai compte : pas de réponse (résultat incertain, aucune nouvelle tentative).");
+          break;
+        }
+        if (!d.ok) {
+          // Le relais a répondu : « upstream » / « unreachable » = le site n'a pas
+          // répondu (incertain) ; les autres erreurs sont certaines et ne
+          // changeront pas sur un autre serveur (jeton, paramètres).
+          if (d.error === "upstream" || d.error === "unreachable") {
+            uncertain = true;
+            logError("Création du vrai compte : le site n'a pas répondu (résultat incertain, aucune nouvelle tentative).");
+          } else {
+            lastErr = apiErrorText(d);
+            logError(`Création du vrai compte : ${d.error || "échec"}`);
+          }
+          break;
+        }
         if (!d.result?.success) { lastErr = d.result?.message || t(lang, "realFailed"); logError(`Création du vrai compte refusée : ${lastErr}`); continue; }
         done = d;
         setApiServerIdx(idx);
         break;
       }
-      if (!done) { setApiMsg(lastErr || t(lang, "realFailed")); }
+      if (uncertain) { setApiMsg(t(lang, "realUncertain")); }
+      else if (!done) { setApiMsg(lastErr || t(lang, "realFailed")); }
       else {
         const d = done;
         const srv = apiServers[tried[tried.length - 1]] || apiServerObj;
@@ -502,7 +528,7 @@ export default function Home() {
         setApiMsg(t(lang, "realCreated"));
         say(t(lang, "realCreated"));
       }
-    } catch { setApiMsg(t(lang, "siteTokenUnknown")); logError("Création du vrai compte : pas de réponse du serveur."); }
+    } catch { setApiMsg(t(lang, "realUncertain")); logError("Création du vrai compte : pas de réponse du serveur."); }
     setApiBusy(false);
   }
 

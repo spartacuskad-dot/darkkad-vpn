@@ -6,5 +6,5 @@
 // La version s'affiche en bas de page et sur /api/version (avec le commit Git du déploiement).
 export const APP_NAME = "DarkKad-vpn";
 export const APP_VERSION = "1.1.0";
-export const APP_BUILD = "3";
+export const APP_BUILD = "4";
 export const APP_VERSION_LABEL = `Version ${APP_VERSION} — Build ${APP_BUILD}`;
