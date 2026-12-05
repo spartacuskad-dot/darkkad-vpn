@@ -114,6 +114,8 @@ export default function Home() {
   const [siteToken, setSiteToken] = useState("");
   const [newPin, setNewPin] = useState("");
   const [wipeSel, setWipeSel] = useState<string[]>([]);
+  const [lastSync, setLastSync] = useState("");
+  const deletedIdsRef = useRef<string[]>([]);
   const [testResult, setTestResult] = useState("");
   const [siteTokenResult, setSiteTokenResult] = useState("");
 
@@ -190,6 +192,21 @@ export default function Home() {
     };
     keys.forEach((k) => { try { localStorage.removeItem(k); } catch {} reset[k]?.(); });
   };
+
+  // ---------- synchro des comptes (rappels d'expiration) ----------
+  // Envoie au serveur les champs du rappel seulement (ni identifiant, ni
+  // mot de passe, ni lien) pour que le cron 09:24 puisse envoyer les
+  // rappels J-3/J-1. À l'ouverture et à chaque changement de comptes.
+  useEffect(() => {
+    if (!loaded) return;
+    const list = accounts.map((a) => ({ id: a.id, provider: a.provider, protocol: a.protocol, country: a.country, serverHost: a.serverHost, expiresAt: a.expiresAt, archived: a.archived }));
+    const gone = deletedIdsRef.current;
+    deletedIdsRef.current = [];
+    fetch("/api/accounts/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accounts: list, deletedIds: gone }) })
+      .then((r) => r.json().catch(() => ({})))
+      .then((d: any) => setLastSync(d?.ok ? new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "échec"))
+      .catch(() => setLastSync("échec"));
+  }, [accounts, loaded]);
   useEffect(() => { if (loaded) save(K.accounts, accounts); }, [accounts, loaded]);
   useEffect(() => { if (loaded) save(K.spaces, spaces); }, [spaces, loaded]);
   useEffect(() => { if (loaded) save(K.history, history); }, [history, loaded]);
@@ -577,12 +594,14 @@ export default function Home() {
   function deleteAccount(id: string) {
     const acc = accounts.find((a) => a.id === id);
     if (acc) setHistory((prev) => [{ id: Date.now(), provider: acc.provider, protocol: acc.protocol, country: acc.country, serverHost: acc.serverHost, createdAt: acc.createdAt, deletedAt: Date.now() }, ...prev]);
+    deletedIdsRef.current.push(id);
     setAccounts((prev) => prev.filter((a) => a.id !== id));
     if (result?.id === id) setResult(null);
   }
   function deleteAccountsByIds(ids: string[]) {
     const gone = accounts.filter((a) => ids.includes(a.id));
     setHistory((prev) => [...gone.map((acc) => ({ id: Date.now() + Math.random(), provider: acc.provider, protocol: acc.protocol, country: acc.country, serverHost: acc.serverHost, createdAt: acc.createdAt, deletedAt: Date.now() })), ...prev]);
+    deletedIdsRef.current.push(...ids);
     setAccounts((prev) => prev.filter((a) => !ids.includes(a.id)));
     setSelected([]);
   }
@@ -803,6 +822,7 @@ export default function Home() {
     lines.push("## Compteurs");
     lines.push(`- Comptes sauvegardés : ${accounts.length} (favoris : ${accounts.filter((a) => a.favorite).length}, testés : ${accounts.filter((a) => a.tested).length}, bientôt expirés : ${expiring.length}, expirés : ${accounts.filter((a) => a.expiresAt <= Date.now()).length}, archivés : ${accounts.filter((a) => a.archived).length})`);
     lines.push(`- Comptes réels (API du site original) : ${accounts.filter((a) => a.real).length} / ${accounts.length} — mode de création : ${realMode ? "réel (API)" : "local (test)"}`);
+    lines.push(`- Synchro des comptes (rappels J-3/J-1) : dernière synchro ${lastSync || "jamais"} — ${accounts.length} compte(s) envoyé(s) au serveur (sans identifiant, sans mot de passe, sans lien)`);
     lines.push(`- Catalogue du site original : ${apiCatalog ? `chargé (${apiCatalog.sites.length} fournisseurs)` : "non chargé"} — pays chargés : ${apiCountries.length} — serveurs chargés : ${apiServers.length}`);
     lines.push(`- Choix réel actuel : fournisseur ${apiSite || "—"} / service ${apiService || "—"} / pays ${apiCountryObj ? countryLabel(apiCountryObj) : (apiCountry || "—")} / serveur n° ${apiServerIdx}`);
     lines.push(`- Dernier message de l'API du site : ${apiMsg || apiCatalogError || "aucun"}`);
