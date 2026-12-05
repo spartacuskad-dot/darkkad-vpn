@@ -70,6 +70,8 @@ summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .row button, .row input { width: auto; margin: 0; }
 .row input { flex: 1; min-width: 140px; }
 .box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 10px 0; }
+/* Carte de résultat après création : bordure verte pour la distinguer. */
+.result { border-color: var(--ok); }
 .warn { background: #451a03; color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 12px; margin: 10px 12px calc(var(--nav-h) + 16px); }
 [data-theme="light"] .warn { background: #fef3c7; color: #92400e; }
 /* Bandeau d'expiration discret, en bas de « Mes comptes » : fond neutre, 12 px, pas de gras. */

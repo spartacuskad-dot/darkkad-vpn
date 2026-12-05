@@ -1,11 +1,18 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "DARK VPN — DarkKad-vpn",
   description: "Comptes VPN gratuits SSH, V2Ray, Trojan, Shadowsocks, WireGuard et OpenVPN, sans inscription.",
   manifest: "/manifest.json",
-  viewport: "width=device-width, initial-scale=1, viewport-fit=cover",
+};
+
+// Le viewport doit être un export séparé (Next.js) : dans metadata il était ignoré,
+// donc la page servie n'avait pas viewport-fit=cover.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

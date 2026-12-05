@@ -243,15 +243,41 @@ export default function Home() {
   // ---------- création d'un VRAI compte via l'API du site original ----------
   // Le catalogue, les pays et les serveurs viennent du site original.
   // Le jeton est envoyé au serveur qui le relaie (jamais stocké).
+  // Erreur de l'API du site original : on montre le vrai message du site quand il y en a un.
   function apiErrorText(d: { error?: string }): string {
     if (d.error === "invalid_token") return t(lang, "siteTokenInvalid");
     if (d.error === "empty" || d.error === "invalid_format") return t(lang, "siteTokenInvalidFormat");
     if (d.error === "unreachable") return t(lang, "siteTokenUnknown");
+    if (d.error && d.error !== "upstream") return d.error;
     return t(lang, "realCatalogError");
   }
-  function detailsToObj(details?: Record<string, unknown> | [string, unknown][]): Record<string, unknown> {
+  // VPNKeep : un protocole peut être une chaîne ("vless") ou un objet {slug, label}.
+  function vkProtoSlug(p: string | { slug: string; label?: string }): string { return typeof p === "string" ? p : p.slug; }
+  function vkProtoLabel(p: string | { slug: string; label?: string }): string { return typeof p === "string" ? p : (p.label || p.slug); }
+  // VPNKeep : les serveurs peuvent être un dictionnaire {protocole: [...]} ou une liste (filtrée par protocole).
+  function vkServersFor(proto: string): ApiServer[] {
+    const raw = apiCatalog?.vpnkeep_servers;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.filter((s) => !proto || s.protocol === proto || !s.protocol);
+    return (raw[proto] as ApiServer[]) || [];
+  }
+  // Les « payloads » de l'API peuvent être des chaînes, des paires [libellé, valeur] ou des objets {value}.
+  function payloadValue(x: unknown): string {
+    if (typeof x === "string") return x;
+    if (Array.isArray(x) && x.length >= 2) return String(x[1] ?? "");
+    if (x && typeof x === "object") { const o = x as Record<string, unknown>; const v = o.value ?? o.text ?? ""; return typeof v === "string" ? v : String(v ?? ""); }
+    return "";
+  }
+  function detailsToObj(details?: Record<string, unknown> | [string, unknown][] | Record<string, unknown>[]): Record<string, unknown> {
     if (!details) return {};
-    if (Array.isArray(details)) { const o: Record<string, unknown> = {}; for (const [k, v] of details) o[String(k)] = v; return o; }
+    if (Array.isArray(details)) {
+      const o: Record<string, unknown> = {};
+      for (const item of details) {
+        if (Array.isArray(item) && item.length >= 2) o[String(item[0])] = item[1];
+        else if (item && typeof item === "object") for (const [k, v] of Object.entries(item)) o[k] = v;
+      }
+      return o;
+    }
     return details;
   }
   function strVal(o: Record<string, unknown>, keys: string[]): string {
@@ -285,20 +311,36 @@ export default function Home() {
         const regions = cat.sshs8_regions || [];
         if (first.key === "sshs8" && regions[0]) setApiRegion(regions[0].slug);
         // Charge les pays du premier fournisseur tout de suite.
-        if (first.key !== "vpnkeep") {
-          loadApiCountries(first.key, first.services[0]?.slug || "", first.key === "sshs8" ? regions[0]?.slug : undefined);
-        } else {
+        // v2nodes : les pays sont DANS le catalogue, pas d'appel /countries (script officiel).
+        if (first.key === "vpnkeep") {
           const protos = cat.vpnkeep_protocols || [];
-          const firstProto = protos[0] || "";
+          const firstProto = protos[0] ? vkProtoSlug(protos[0]) : "";
           setApiVkProtocol(firstProto);
-          setApiServers((cat.vpnkeep_servers?.[firstProto] as ApiServer[]) || []);
+          setApiServers(vkServersFor(firstProto));
           setApiServerIdx(0);
+        } else if (first.key === "v2nodes") {
+          const list = (cat.v2nodes_countries as ApiCountry[]) || [];
+          setApiCountries(list);
+          if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
+          const c0 = list[0];
+          if (c0) { setApiCountry(c0.slug || c0.code); loadApiServers(first.key, first.services[0]?.slug || "", c0); }
+        } else {
+          loadApiCountries(first.key, first.services[0]?.slug || "", first.key === "sshs8" ? regions[0]?.slug : undefined);
         }
       }
     } catch { setApiCatalog(null); setApiCatalogError(t(lang, "siteTokenUnknown")); }
     setApiCatalogBusy(false);
   }
   async function loadApiCountries(siteKey: string, service: string, region?: string) {
+    // v2nodes : les pays sont dans le catalogue (script officiel) — pas d'appel /countries.
+    if (siteKey === "v2nodes") {
+      const list = (apiCatalog?.v2nodes_countries as ApiCountry[]) || [];
+      setApiCountries(list); setApiServers([]); setApiCountry(""); setApiServerIdx(0);
+      if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
+      const first = list[0];
+      if (first) { setApiCountry(first.slug || first.code); loadApiServers(siteKey, service, first); }
+      return;
+    }
     setApiListBusy(true); setApiCountries([]); setApiServers([]); setApiCountry(""); setApiServerIdx(0);
     try {
       const res = await fetch("/api/site/countries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken, site: siteKey, service, ...(region ? { region } : {}) }) });
@@ -307,6 +349,7 @@ export default function Home() {
       else {
         const list = d.countries as ApiCountry[];
         setApiCountries(list);
+        if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
         const first = list[0];
         if (first) { setApiCountry(first.slug || first.code); loadApiServers(siteKey, service, first); }
       }
@@ -320,7 +363,9 @@ export default function Home() {
       const res = await fetch("/api/site/servers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken, site: siteKey, service, country: countryVal, ...(country.url ? { country_url: country.url } : {}) }) });
       const d = await res.json();
       if (!d.ok || !Array.isArray(d.servers)) { setApiMsg(apiErrorText(d)); logError(`Serveurs du site original : ${d.error || "échec"}`); }
-      else setApiServers((d.servers as ApiServer[]).filter((s) => s && s.host));
+      // On garde TOUS les serveurs renvoyés : le script officiel n'en filtre aucun
+      // (certains n'ont pas de « host », seulement un nom — les filtrer vidait la liste).
+      else setApiServers((d.servers as ApiServer[]).filter((s) => s && (s.name || s.slug || s.host)));
     } catch { setApiMsg(t(lang, "siteTokenUnknown")); }
     setApiListBusy(false);
   }
@@ -333,12 +378,19 @@ export default function Home() {
     setApiMsg("");
     if (key === "vpnkeep") {
       const protos = apiCatalog?.vpnkeep_protocols || [];
-      const firstProto = protos[0] || "";
+      const firstProto = protos[0] ? vkProtoSlug(protos[0]) : "";
       setApiVkProtocol(firstProto);
-      setApiServers((apiCatalog?.vpnkeep_servers?.[firstProto] as ApiServer[]) || []);
+      setApiServers(vkServersFor(firstProto));
       setApiServerIdx(0);
       setApiCountries([]);
       setApiCountry("");
+    } else if (key === "v2nodes") {
+      // Pays du catalogue, pas d'appel /countries (script officiel).
+      const list = (apiCatalog?.v2nodes_countries as ApiCountry[]) || [];
+      setApiCountries(list);
+      if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
+      const c0 = list[0];
+      if (c0) { setApiCountry(c0.slug || c0.code); loadApiServers(key, svc, c0); }
     } else {
       const regions = apiCatalog?.sshs8_regions || [];
       const region = key === "sshs8" ? (regions[0]?.slug || "") : undefined;
@@ -357,50 +409,80 @@ export default function Home() {
   }
   function pickApiVkProtocol(proto: string) {
     setApiVkProtocol(proto); setApiMsg("");
-    setApiServers((apiCatalog?.vpnkeep_servers?.[proto] as ApiServer[]) || []);
+    setApiServers(vkServersFor(proto));
     setApiServerIdx(0);
   }
   async function createRealAccount() {
     if (!apiSiteObj || !apiServerObj || apiBusy) return;
+    // Règles du script officiel : identifiant 3-20 lettres/chiffres (minuscules),
+    // mot de passe SSHS8 6-30, VPNKeep 5-10, autres 3-30 — sinon l'API refuse.
+    if (!apiAutoCreds) {
+      const u = apiUsername.trim().toLowerCase();
+      const p = apiPassword;
+      const uOk = /^[a-z0-9]{3,20}$/.test(u);
+      const pMax = apiSite === "sshs8" ? 30 : apiSite === "vpnkeep" ? 10 : 30;
+      const pMin = apiSite === "sshs8" ? 6 : apiSite === "vpnkeep" ? 5 : 3;
+      const pOk = new RegExp(`^[A-Za-z0-9]{${pMin},${pMax}}$`).test(p);
+      if (!uOk || !pOk) { setApiMsg(t(lang, "realInvalidCreds")); logError("Création du vrai compte : identifiants invalides (règles du site original)."); return; }
+    }
     setApiBusy(true); setApiMsg(t(lang, "realCreating"));
     try {
       const isVk = apiSite === "vpnkeep";
-      const countryVal = isVk
-        ? (apiServerObj.slug || apiServerObj.name)
-        : apiSite === "v2nodes"
-          ? (apiCountryObj?.code || apiCountry)
-          : (apiCountryObj?.slug || apiCountry);
-      const payload: Record<string, unknown> = {
-        token: siteToken,
-        site: apiSite,
-        service: isVk ? apiVkProtocol : apiService,
-        country: countryVal,
-        server: apiServerObj,
-        server_idx: apiServerIdx,
-        servers: apiServers,
-        username: apiAutoCreds ? "auto" : apiUsername,
-        password: apiAutoCreds ? "auto" : apiPassword,
-        sni_bug: apiSni || "",
-      };
-      if (isVk) payload.vk_slug = apiServerObj.slug;
-      const res = await fetch("/api/site/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const d = (await res.json()) as ApiCreateResponse & { error?: string };
-      if (!d.ok) { setApiMsg(apiErrorText(d)); logError(`Création du vrai compte : ${d.error || "échec"}`); }
-      else if (!d.result?.success) { setApiMsg(d.result?.message || t(lang, "realFailed")); logError(`Création du vrai compte refusée : ${d.result?.message || d.error || "échec"}`); }
+      // Comme le script officiel : si un serveur ne répond pas, on essaie le suivant (3 essais max).
+      const startIdx = apiServerIdx;
+      const tried: number[] = [];
+      let done: ApiCreateResponse | null = null;
+      let lastErr = "";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const idx = startIdx + attempt;
+        const srv = apiServers[idx];
+        if (!srv) break;
+        tried.push(idx);
+        if (attempt > 0) setApiMsg(t(lang, "realRetrying"));
+        const countryVal = isVk
+          ? (srv.slug || srv.name)
+          : apiSite === "v2nodes"
+            ? (apiCountryObj?.code || apiCountry)
+            : (apiCountryObj?.slug || apiCountry);
+        const payload: Record<string, unknown> = {
+          token: siteToken,
+          site: apiSite,
+          service: isVk ? apiVkProtocol : apiService,
+          country: countryVal,
+          server: srv,
+          // VPNKeep : le script n'envoie que le serveur choisi, index 0.
+          server_idx: isVk ? 0 : idx,
+          servers: isVk ? [srv] : apiServers,
+          username: apiAutoCreds ? "auto" : apiUsername.trim().toLowerCase(),
+          password: apiAutoCreds ? "auto" : apiPassword,
+          sni_bug: apiSni || "",
+        };
+        if (isVk) payload.vk_slug = srv.slug;
+        const res = await fetch("/api/site/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const d = (await res.json()) as ApiCreateResponse & { error?: string };
+        if (!d.ok) { lastErr = apiErrorText(d); logError(`Création du vrai compte : ${d.error || "échec"}`); continue; }
+        if (!d.result?.success) { lastErr = d.result?.message || t(lang, "realFailed"); logError(`Création du vrai compte refusée : ${lastErr}`); continue; }
+        done = d;
+        setApiServerIdx(idx);
+        break;
+      }
+      if (!done) { setApiMsg(lastErr || t(lang, "realFailed")); }
       else {
-        const details = detailsToObj(d.result.details);
-        const texts = [...(d.result.configs || []), ...(d.result.payloads || [])].filter((x) => typeof x === "string" && x);
+        const d = done;
+        const srv = apiServers[tried[tried.length - 1]] || apiServerObj;
+        const details = detailsToObj(d.result!.details);
+        const texts = [...(d.result!.configs || []), ...(d.result!.payloads || []).map(payloadValue)].filter((x) => typeof x === "string" && x);
         const link = texts.map((x) => detectConfigLink(x)).find(Boolean) || texts.find((x) => /^(vless|vmess|trojan|ss):\/\//.test(x)) || "";
         const configText = texts.join("\n\n") || link;
-        const username = strVal(details, ["username", "user", "login"]) || (apiAutoCreds ? "" : apiUsername);
+        const username = strVal(details, ["username", "user", "login"]) || (apiAutoCreds ? "" : apiUsername.trim().toLowerCase());
         const password = strVal(details, ["password", "pass"]) || (apiAutoCreds ? "" : apiPassword);
-        const days = parseDays(details.validity ?? details.expire ?? apiServerObj.validity) ?? providerById(apiSite)?.days ?? 30;
+        const days = parseDays(details.validity ?? details.expire ?? srv.validity) ?? providerById(apiSite)?.days ?? 30;
         const port = parsePort(link) ?? 443;
         const protoLabel = isVk ? (apiVkProtocol || apiService) : (apiSiteObj.services.find((s) => s.slug === apiService)?.label || apiService || "—");
-        const countryLabel = isVk ? (apiServerObj.name || "—") : (apiCountryObj?.label || apiCountryObj?.name || apiCountry);
+        const countryLabel = isVk ? (srv.name || "—") : (apiCountryObj?.label || apiCountryObj?.name || apiCountry);
         const acc: SavedAccount = {
           id: uid(), provider: apiSiteObj.name, protocol: protoLabel, country: countryLabel,
-          serverHost: apiServerObj.host, port, username, password,
+          serverHost: srv.host || srv.name || srv.slug || "", port, username, password,
           config: configText, link, days, expiresAt: Date.now() + days * 24 * 60 * 60 * 1000, createdAt: Date.now(),
           favorite: false, tested: false, testStatus: "", testedAt: 0, note: "", archived: false, spaceIds: [], real: true,
         };
@@ -610,6 +692,11 @@ export default function Home() {
     lines.push(`- Créer — « ★ Serveurs favoris » : ${btnState(true, true)} — filtre ${showFavServers ? "activé" : "désactivé"} (${favServers.length} serveur(s) favori(s))`);
     lines.push(`- Créer — « Serveur au hasard » : ${btnState(true, true)}`);
     lines.push(`- Créer — « Créer le compte » : ${btnState(true, servers.length > 0)}`);
+    lines.push(`- Créer — Mode : ${realMode ? "réel (API)" : "local (test)"} — boutons « ✓ Compte réel (API) » / « Compte local (test) » : visibles, activés`);
+    lines.push(`- Créer (réel) — Catalogue : ${apiCatalog ? `chargé (${apiCatalog.sites.length} fournisseurs)` : "non chargé"}${apiCatalogError ? ` — erreur : ${apiCatalogError}` : ""}`);
+    lines.push(`- Créer (réel) — Fournisseur : ${apiSite || "—"} — Service : ${apiService || "—"} — Région : ${apiRegion || "—"} — Pays : ${apiCountry || "—"} (${apiCountries.length} chargé(s)) — Serveur : ${apiServerObj ? (apiServerObj.name || apiServerObj.host || apiServerObj.slug || "?") : "aucun"} (${apiServers.length} chargé(s))`);
+    lines.push(`- Créer (réel) — « Créer le vrai compte » : ${btnState(true, !!apiServerObj && !apiBusy && !apiListBusy)} — identifiants auto : ${apiAutoCreds ? "oui" : "non"} — SNI : ${apiSni ? "saisi" : "vide"}`);
+    lines.push(`- Créer (réel) — Dernier message de l'API : ${apiMsg || apiCatalogError || "aucun"}`);
     lines.push(`- Mes comptes — Recherche : ${btnState(true, true)} — texte : ${accSearch ? "« " + accSearch + " »" : "vide"}`);
     lines.push(`- Mes comptes — « Exporter » (.txt + .json) : ${btnState(true, accounts.length > 0)}`);
     lines.push(`- Mes comptes — « Supprimer la sélection » : ${btnState(true, selected.length > 0)} (${selected.length} sélectionné(s))`);
@@ -635,6 +722,9 @@ export default function Home() {
     lines.push("## Compteurs");
     lines.push(`- Comptes sauvegardés : ${accounts.length} (favoris : ${accounts.filter((a) => a.favorite).length}, testés : ${accounts.filter((a) => a.tested).length}, bientôt expirés : ${expiring.length}, expirés : ${accounts.filter((a) => a.expiresAt <= Date.now()).length}, archivés : ${accounts.filter((a) => a.archived).length})`);
     lines.push(`- Comptes réels (API du site original) : ${accounts.filter((a) => a.real).length} / ${accounts.length} — mode de création : ${realMode ? "réel (API)" : "local (test)"}`);
+    lines.push(`- Catalogue du site original : ${apiCatalog ? `chargé (${apiCatalog.sites.length} fournisseurs)` : "non chargé"} — pays chargés : ${apiCountries.length} — serveurs chargés : ${apiServers.length}`);
+    lines.push(`- Choix réel actuel : fournisseur ${apiSite || "—"} / service ${apiService || "—"} / pays ${apiCountry || "—"} / serveur n° ${apiServerIdx}`);
+    lines.push(`- Dernier message de l'API du site : ${apiMsg || apiCatalogError || "aucun"}`);
     lines.push(`- Espaces personnalisés : ${spaces.length}${spaces.length ? " (" + spaces.map((s) => s.name).join(", ") + ")" : ""}`);
     lines.push(`- Messages du Canal : ${canal.length} (non lus : ${unreadCount})`);
     lines.push(`- Historique des comptes supprimés : ${history.length} entrée(s)`);
@@ -763,7 +853,7 @@ export default function Home() {
                         <p className="field-label">{t(lang, "protocol")}</p>
                         <div className="select-wrap">
                           <select className="field" value={apiVkProtocol} onChange={(e) => pickApiVkProtocol(e.target.value)}>
-                            {apiCatalog.vpnkeep_protocols.map((p) => <option key={p} value={p}>{p}</option>)}
+                            {(apiCatalog.vpnkeep_protocols || []).map((p) => <option key={vkProtoSlug(p)} value={vkProtoSlug(p)}>{vkProtoLabel(p)}</option>)}
                           </select>
                         </div>
                       </>
@@ -773,7 +863,7 @@ export default function Home() {
                         <p className="field-label">{t(lang, "country")}</p>
                         <div className="select-wrap">
                           <select className="field" value={apiCountry} disabled={apiListBusy || apiCountries.length === 0} onChange={(e) => pickApiCountry(e.target.value)}>
-                            {apiCountries.map((c) => <option key={c.slug || c.code} value={c.slug || c.code}>{c.label || c.name} ({c.code})</option>)}
+                            {apiCountries.map((c) => <option key={c.slug || c.code} value={c.slug || c.code}>{c.name && c.label && c.name !== c.label ? `${c.name} — ${c.label} (${c.code})` : `${c.label || c.name} (${c.code})`}</option>)}
                           </select>
                         </div>
                       </>
@@ -781,7 +871,7 @@ export default function Home() {
                     <p className="field-label">{t(lang, "server")}</p>
                     <div className="select-wrap">
                       <select className="field" value={String(apiServerIdx)} disabled={apiListBusy || apiServers.length === 0} onChange={(e) => setApiServerIdx(Number(e.target.value))}>
-                        {apiServers.map((s, i) => <option key={`${s.host}-${i}`} value={String(i)}>{s.name || s.host}{s.online === false ? " — hors ligne" : ""}{s.full ? " — complet" : ""}{s.validity ? ` — ${s.validity}` : ""}</option>)}
+                        {apiServers.map((s, i) => <option key={`${s.host || s.name || s.slug}-${i}`} value={String(i)}>{s.name || s.slug || s.host}{s.online === false ? " — hors ligne" : ""}{s.full ? " — complet" : ""}{s.slots || s.accounts ? ` — ${s.slots || s.accounts} places` : s.ping ? ` — ${s.ping} ms` : ""}{s.validity ? ` — ${s.validity}` : ""}</option>)}
                       </select>
                     </div>
                     {apiServers.length === 0 && !apiListBusy && <p>{t(lang, "realNoServer")}</p>}
@@ -829,7 +919,7 @@ export default function Home() {
             <div className="box">
               <b>⬇ {t(lang, "exportAll")}</b>
               <p className="note">{t(lang, "exportNote")}</p>
-              <button onClick={() => exportAccounts(accounts, "darkkad-mes-comptes")}>{t(lang, "exportAll")} (.txt + .json)</button>
+              <button disabled={accounts.length === 0} onClick={() => exportAccounts(accounts, "darkkad-mes-comptes")}>{t(lang, "exportAll")} (.txt + .json)</button>
             </div>
             <label>🔎 {t(lang, "search")} {t(lang, "myAccounts")}</label>
             <input value={accSearch} onChange={(e) => setAccSearch(e.target.value)} placeholder={t(lang, "search")} />
@@ -849,7 +939,7 @@ export default function Home() {
                   const ids = accounts.filter((a) => kind === "prov" ? a.provider === val : a.country === val).map((a) => a.id);
                   if (ids.length && confirm(`Supprimer ${ids.length} compte(s) (${val}) ?`)) deleteAccountsByIds(ids);
                 }}>{t(lang, "deleteGroup")}</button>
-                <button onClick={() => setConfirmDeleteAll(true)}>{t(lang, "deleteAllAccounts")}</button>
+                <button disabled={accounts.length === 0} onClick={() => setConfirmDeleteAll(true)}>{t(lang, "deleteAllAccounts")}</button>
               </div>
               {confirmDeleteAll && <p>Supprimer TOUS les comptes ({accounts.length}) ? <button onClick={() => { deleteAccountsByIds(accounts.map((a) => a.id)); setConfirmDeleteAll(false); }}>Oui, tout supprimer</button> <button onClick={() => setConfirmDeleteAll(false)}>Annuler</button></p>}
             </div>
@@ -932,7 +1022,7 @@ export default function Home() {
             <input value={spaceSearch} onChange={(e) => setSpaceSearch(e.target.value)} placeholder={t(lang, "search")} />
             <p className="note">{spaceVisible.length} compte(s) dans cet espace.</p>
             {spaceVisible.length === 0 ? <p>Aucun compte dans cet espace.</p> : spaceVisible.map((a) => (
-              <AccountCard key={a.id} acc={a} lang={lang} spaces={spaces} selected={false}
+              <AccountCard key={a.id} acc={a} lang={lang} spaces={spaces} selected={false} hideSelect
                 showPass={!!showPass[a.id]}
                 onToggleSelect={() => {}} onTogglePass={() => setShowPass((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
                 onCopy={copy} onDownload={download} onSend={sendViaBot}
@@ -1043,7 +1133,13 @@ export default function Home() {
             <p className="note">{t(lang, "tokenHint")}</p>
             <p className="note">Token du bot : configuré côté serveur par la variable d'environnement <code>TELEGRAM_BOT_TOKEN</code> sur Vercel. Il n'est jamais affiché ici.</p>
             <div className="row">
-              <button onClick={() => say("Réglages enregistrés ✓")}>{t(lang, "saveSettings")}</button>
+              <button onClick={async () => {
+                try {
+                  const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channelName: settings.channelName, chatId: settings.chatId }) });
+                  const d = await r.json();
+                  say(d.ok ? (d.savedLocally ? "Réglages enregistrés dans le navigateur (serveur injoignable)." : "Réglages enregistrés ✓ (serveur + navigateur)") : "Réglages non enregistrés.");
+                } catch { say("Réglages gardés dans le navigateur (serveur injoignable)."); }
+              }}>{t(lang, "saveSettings")}</button>
               <button onClick={testConnection}>{t(lang, "testConn")}</button>
             </div>
             {testResult && <p className="note">{testResult}</p>}
@@ -1051,7 +1147,7 @@ export default function Home() {
             <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
             <p className="note">{t(lang, "siteTokenHint")}</p>
             <div className="row">
-              <button onClick={testSiteToken}>{t(lang, "testSiteToken")}</button>
+              <button disabled={!siteToken} onClick={testSiteToken}>{t(lang, "testSiteToken")}</button>
             </div>
             {siteTokenResult && <p className="note">{siteTokenResult}</p>}
             <label>{t(lang, "pin")}</label>
@@ -1170,7 +1266,7 @@ export default function Home() {
 
 // ---------- carte de compte : repliée par défaut (~90 px), toucher pour déplier ----------
 function AccountCard(props: {
-  acc: SavedAccount; lang: Lang; spaces: Space[]; selected: boolean; showPass: boolean;
+  acc: SavedAccount; lang: Lang; spaces: Space[]; selected: boolean; showPass: boolean; hideSelect?: boolean;
   onToggleSelect: () => void; onTogglePass: () => void;
   onCopy: (text: string, msg: string) => void; onDownload: (name: string, content: string) => void;
   onSend: (acc: SavedAccount) => void; onPatch: (p: Partial<SavedAccount>) => void;
@@ -1190,8 +1286,8 @@ function AccountCard(props: {
   return (
     <article className={open ? "accCard open" : "accCard"} onClick={() => setOpen(!open)}>
       <div className="card-top">
-        <input type="checkbox" checked={props.selected} onChange={props.onToggleSelect} onClick={(e) => e.stopPropagation()} aria-label={t(lang, "select")} style={{ width: "auto", minHeight: "auto", margin: 0 }} />
-        {" "}<button className="heart" onClick={(e) => { e.stopPropagation(); props.onPatch({ favorite: !acc.favorite }); }} title={t(lang, "favorite")}>{acc.favorite ? "❤️" : "🤍"}</button>
+        {!props.hideSelect && <><input type="checkbox" checked={props.selected} onChange={props.onToggleSelect} onClick={(e) => e.stopPropagation()} aria-label={t(lang, "select")} style={{ width: "auto", minHeight: "auto", margin: 0 }} />{" "}</>}
+        <button className="heart" onClick={(e) => { e.stopPropagation(); props.onPatch({ favorite: !acc.favorite }); }} title={t(lang, "favorite")}>{acc.favorite ? "❤️" : "🤍"}</button>
         {" "}<span className="name">{acc.provider} — {acc.protocol}</span>
         {acc.real && <span className="pill green">✓ {t(lang, "realBadge")}</span>}
         <span className={pillClass}>{left} j</span>
