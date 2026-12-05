@@ -161,13 +161,13 @@ export default function Home() {
   };
   const goTab = (next: Tab, sub: SettingsSub = "main") => {
     if (next === tab && (next !== "settings" || sub === settingsSub)) return;
-    try { history.pushState({ view: viewKey(next, sub) }, ""); } catch {}
+    try { window.history.pushState({ view: viewKey(next, sub) }, ""); } catch {}
     setTab(next); if (next === "settings") setSettingsSub(sub);
     window.scrollTo({ top: 0 });
   };
   const goSub = (sub: SettingsSub) => { goTab("settings", sub); };
   useEffect(() => {
-    try { history.replaceState({ view: "create" }, ""); } catch {}
+    try { window.history.replaceState({ view: "create" }, ""); } catch {}
     const onPop = (e: PopStateEvent) => {
       const v = (e.state as { view?: string } | null)?.view;
       if (v) { applyView(v); window.scrollTo({ top: 0 }); }
