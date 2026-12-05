@@ -148,6 +148,33 @@ export default function Home() {
     setSettings(load(K.settings, { channelName: "MesconfigsKad", chatId: "-1005771383158" }));
     setLoaded(true);
   }, []);
+
+  // ---------- bouton Retour Android : navigation par historique ----------
+  // Chaque changement de rubrique pousse un état dans l'historique du
+  // navigateur ; le bouton Retour revient donc à la rubrique précédente
+  // au lieu de fermer l'application. Sur la rubrique d'entrée (Créer),
+  // Retour quitte normalement.
+  const viewKey = (tb: Tab, sub: SettingsSub) => (tb === "settings" ? `settings:${sub}` : tb);
+  const applyView = (view: string) => {
+    if (view.startsWith("settings:")) { setTab("settings"); setSettingsSub(view.slice(9) as SettingsSub); }
+    else if (["create", "accounts", "spaces", "canal", "settings"].includes(view)) setTab(view as Tab);
+  };
+  const goTab = (next: Tab, sub: SettingsSub = "main") => {
+    if (next === tab && (next !== "settings" || sub === settingsSub)) return;
+    try { history.pushState({ view: viewKey(next, sub) }, ""); } catch {}
+    setTab(next); if (next === "settings") setSettingsSub(sub);
+    window.scrollTo({ top: 0 });
+  };
+  const goSub = (sub: SettingsSub) => { goTab("settings", sub); };
+  useEffect(() => {
+    try { history.replaceState({ view: "create" }, ""); } catch {}
+    const onPop = (e: PopStateEvent) => {
+      const v = (e.state as { view?: string } | null)?.view;
+      if (v) { applyView(v); window.scrollTo({ top: 0 }); }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   useEffect(() => { if (loaded) save(K.accounts, accounts); }, [accounts, loaded]);
   useEffect(() => { if (loaded) save(K.spaces, spaces); }, [spaces, loaded]);
   useEffect(() => { if (loaded) save(K.history, history); }, [history, loaded]);
@@ -720,6 +747,7 @@ export default function Home() {
     lines.push("");
     lines.push("## Boutons et contrôles");
     lines.push(`- Navigation basse : Créer / Comptes / Espaces / Canal / Réglages — toutes visibles, activées`);
+    lines.push(`- Bouton Retour Android : navigation par historique — Retour revient à la rubrique précédente (et à la sous-page Réglages), et quitte l'application sur « Créer »`);
     lines.push(`- En-tête : thème (${dark ? "sombre, bouton « ☀️ Thème clair »" : "clair, bouton « 🌙 Thème sombre »"}), langue (${lang})`);
     lines.push(`- Créer — Fournisseurs : ${PROVIDERS.map((p) => p.name).join(", ")} — actif : ${provider.name}`);
     lines.push(`- Créer — Protocoles : ${protocols.map((p) => p.label).join(", ")} — actif : ${protocol.label}`);
@@ -754,6 +782,7 @@ export default function Home() {
     lines.push(`- Réglages — « Tester la connexion » : ${btnState(true, true)} — dernier résultat : ${testResult ? "voir ci-dessous (Réglages Telegram)" : "aucun test fait"}`);
     lines.push(`- Réglages — « Tester le jeton » : ${btnState(true, !!siteToken)} — jeton saisi : ${siteToken ? "oui (valeur jamais affichée)" : "non"}`);
     lines.push(`- Réglages — « Sauvegarder mes réglages » / « Restaurer mes réglages » : ${btnState(true, true)}`);
+    lines.push(`- Réglages — « Tout effacer » : ${btnState(true, true)} — supprime les données locales (clés darkkad_*) puis recharge la page`);
     lines.push(`- Réglages — « 🔍 Autodiagnostic » : visible, activé (ce rapport)`);
     lines.push("");
     lines.push("## Compteurs");
@@ -797,7 +826,7 @@ export default function Home() {
   return (
     <div dir={dir} data-theme={dark ? "dark" : "light"} className="app">
       <header className="top">
-        <h1 role="button" tabIndex={0} title="Accueil — Créer" aria-label="Accueil — Créer" style={{ cursor: "pointer" }} onClick={() => { setTab("create"); window.scrollTo({ top: 0, behavior: "smooth" }); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setTab("create"); window.scrollTo({ top: 0, behavior: "smooth" }); } }}>🔐 DarkKad-vpn</h1>
+        <h1 role="button" tabIndex={0} title="Accueil — Créer" aria-label="Accueil — Créer" style={{ cursor: "pointer" }} onClick={() => goTab("create")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goTab("create"); } }}>🔐 DarkKad-vpn</h1>
         <div className="topBtns">
           <button className="iconBtn" onClick={() => setDark(!dark)} aria-label={dark ? t(lang, "themeLight") : t(lang, "themeDark")}>{dark ? "☀️" : "🌙"}</button>
           <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Langue">
@@ -1224,16 +1253,18 @@ export default function Home() {
             </div>
             <h3>Plus</h3>
             <div className="subnav">
-              <button onClick={() => setSettingsSub("stats")}>📊 {t(lang, "stats")}</button>
-              <button onClick={() => setSettingsSub("history")}>🕘 {t(lang, "history")}</button>
-              <button onClick={() => setSettingsSub("faq")}>❓ {t(lang, "faq")}</button>
+              <button onClick={() => goSub("stats")}>📊 {t(lang, "stats")}</button>
+              <button onClick={() => goSub("history")}>🕘 {t(lang, "history")}</button>
+              <button onClick={() => goSub("faq")}>❓ {t(lang, "faq")}</button>
             </div>
+            <p className="note" style={{ marginTop: 16 }}>{t(lang, "wipeAllNote")}</p>
+            <button onClick={() => { if (confirm(t(lang, "wipeAllConfirm"))) { try { Object.keys(localStorage).filter((k) => k.startsWith("darkkad_")).forEach((k) => localStorage.removeItem(k)); } catch {} location.reload(); } }}>🗑️ {t(lang, "wipeAll")}</button>
           </section>
         )}
 
         {tab === "settings" && settingsSub === "stats" && (
           <section>
-            <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
+            <button className="small-btn" onClick={() => goSub("main")}>← Réglages</button>
             <h2>📊 {t(lang, "stats")}</h2>
             <p>{accounts.length} compte(s) sauvegardé(s).</p>
             <ul>
@@ -1252,7 +1283,7 @@ export default function Home() {
 
         {tab === "settings" && settingsSub === "history" && (
           <section>
-            <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
+            <button className="small-btn" onClick={() => goSub("main")}>← Réglages</button>
             <h2>🕘 {t(lang, "history")}</h2>
             <p>Trace des comptes supprimés (sans mot de passe ni lien).</p>
             {history.length > 0 && <button onClick={() => { if (confirm("Vider tout l'historique ?")) setHistory([]); }}>{t(lang, "clearHistory")} ({history.length})</button>}
@@ -1264,7 +1295,7 @@ export default function Home() {
 
         {tab === "settings" && settingsSub === "faq" && (
           <section>
-            <button className="small-btn" onClick={() => setSettingsSub("main")}>← Réglages</button>
+            <button className="small-btn" onClick={() => goSub("main")}>← Réglages</button>
             <h2>❓ {t(lang, "faq")}</h2>
             {FAQ[lang].map((f, i) => <details key={i}><summary>{f.q}</summary><p style={{ fontSize: 14 }}>{f.a}</p></details>)}
             <p className="note">Site original : <a href="https://darkvpn.vercel.app/" target="_blank" rel="noreferrer">darkvpn.vercel.app</a> — Bot Telegram : @kad777bot</p>
@@ -1277,11 +1308,11 @@ export default function Home() {
         <p><button className="small-btn" onClick={openDiag}>🔍 Autodiagnostic</button></p>
       </footer>
       <nav className="tabbar" aria-label="Navigation principale">
-        <button className={tab === "create" ? "tab active" : "tab"} onClick={() => setTab("create")}><span className="ico">➕</span><span>Créer</span></button>
-        <button className={tab === "accounts" ? "tab active" : "tab"} onClick={() => setTab("accounts")}><span className="ico">📋</span><span>Comptes</span></button>
-        <button className={tab === "spaces" ? "tab active" : "tab"} onClick={() => setTab("spaces")}><span className="ico">📁</span><span>Espaces</span></button>
-        <button className={tab === "canal" ? "tab active" : "tab"} onClick={() => setTab("canal")}><span className="ico">📨</span><span>Canal</span>{unreadBadge !== null && <span className="badge">{unreadBadge}</span>}</button>
-        <button className={tab === "settings" ? "tab active" : "tab"} onClick={() => { setTab("settings"); setSettingsSub("main"); }}><span className="ico">⚙️</span><span>Réglages</span></button>
+        <button className={tab === "create" ? "tab active" : "tab"} onClick={() => goTab("create")}><span className="ico">➕</span><span>Créer</span></button>
+        <button className={tab === "accounts" ? "tab active" : "tab"} onClick={() => goTab("accounts")}><span className="ico">📋</span><span>Comptes</span></button>
+        <button className={tab === "spaces" ? "tab active" : "tab"} onClick={() => goTab("spaces")}><span className="ico">📁</span><span>Espaces</span></button>
+        <button className={tab === "canal" ? "tab active" : "tab"} onClick={() => goTab("canal")}><span className="ico">📨</span><span>Canal</span>{unreadBadge !== null && <span className="badge">{unreadBadge}</span>}</button>
+        <button className={tab === "settings" ? "tab active" : "tab"} onClick={() => goTab("settings", "main")}><span className="ico">⚙️</span><span>Réglages</span></button>
       </nav>
       {diagOpen && (
         <div className="modal" onClick={() => setDiagOpen(false)}>
