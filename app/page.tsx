@@ -1271,7 +1271,7 @@ export default function Home() {
           </section>
         )}
       </main>
-      <p className="warn">⚠️ {t(lang, "localWarning")}</p>
+      <p className="warn">{t(lang, "localWarning")}</p>
       <footer className="foot">
         <p>© 2026 DARK VPN — DarkKad-vpn · Telegram : @kad777bot · {APP_VERSION_LABEL}</p>
         <p><button className="small-btn" onClick={openDiag}>🔍 Autodiagnostic</button></p>

@@ -72,8 +72,8 @@ summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 10px 0; }
 /* Carte de résultat après création : bordure verte pour la distinguer. */
 .result { border-color: var(--ok); }
-.warn { background: #451a03; color: #fde68a; padding: 10px 12px; border-radius: 10px; font-size: 12px; margin: 10px 12px calc(var(--nav-h) + 16px); }
-[data-theme="light"] .warn { background: #fef3c7; color: #92400e; }
+.warn { background: none; color: var(--muted); padding: 0 16px; font-size: 11px; line-height: 1.5; text-align: center; margin: 4px 12px calc(var(--nav-h) + 12px); }
+[data-theme="light"] .warn { background: none; color: var(--muted); }
 /* Bandeau d'expiration discret, en bas de « Mes comptes » : fond neutre, 12 px, pas de gras. */
 .alert { background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 10px; font-weight: 400; font-size: 12px; margin: 10px 0; }
 .note { font-size: 13px; }
