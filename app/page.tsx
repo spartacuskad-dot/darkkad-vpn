@@ -113,6 +113,7 @@ export default function Home() {
   const [settings, setSettings] = useState({ channelName: "MesconfigsKad", chatId: "-1005771383158" });
   const [siteToken, setSiteToken] = useState("");
   const [newPin, setNewPin] = useState("");
+  const [wipeSel, setWipeSel] = useState<string[]>([]);
   const [testResult, setTestResult] = useState("");
   const [siteTokenResult, setSiteTokenResult] = useState("");
 
@@ -175,6 +176,20 @@ export default function Home() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+
+  // ---------- effacement sélectif : supprime les clés choisies du stockage
+  // ET remet les états à zéro (sinon les effets de sauvegarde les réécriraient).
+  const eraseSelected = (keys: string[]) => {
+    const reset: Record<string, () => void> = {
+      [K.accounts]: () => { setAccounts([]); },
+      [K.spaces]: () => { setSpaces([]); },
+      [K.history]: () => { setHistory([]); },
+      [K.canal]: () => { setCanal([]); setCanalSel([]); },
+      [K.pin]: () => { setPin(""); setUnlocked(false); },
+      [K.siteToken]: () => { setSiteToken(""); },
+    };
+    keys.forEach((k) => { try { localStorage.removeItem(k); } catch {} reset[k]?.(); });
+  };
   useEffect(() => { if (loaded) save(K.accounts, accounts); }, [accounts, loaded]);
   useEffect(() => { if (loaded) save(K.spaces, spaces); }, [spaces, loaded]);
   useEffect(() => { if (loaded) save(K.history, history); }, [history, loaded]);
@@ -782,7 +797,7 @@ export default function Home() {
     lines.push(`- Réglages — « Tester la connexion » : ${btnState(true, true)} — dernier résultat : ${testResult ? "voir ci-dessous (Réglages Telegram)" : "aucun test fait"}`);
     lines.push(`- Réglages — « Tester le jeton » : ${btnState(true, !!siteToken)} — jeton saisi : ${siteToken ? "oui (valeur jamais affichée)" : "non"}`);
     lines.push(`- Réglages — « Sauvegarder mes réglages » / « Restaurer mes réglages » : ${btnState(true, true)}`);
-    lines.push(`- Réglages — « Tout effacer » : ${btnState(true, true)} — supprime les données locales (clés darkkad_*) puis recharge la page`);
+    lines.push(`- Réglages — « Effacer des données » : ${btnState(true, true)} — cases à cocher par donnée (comptes, espaces, historique, Canal, code, jeton) + « Tout effacer » ; protégé par le code d'accès quand il est défini (sinon, simple confirmation)`);
     lines.push(`- Réglages — « 🔍 Autodiagnostic » : visible, activé (ce rapport)`);
     lines.push("");
     lines.push("## Compteurs");
@@ -1257,8 +1272,36 @@ export default function Home() {
               <button onClick={() => goSub("history")}>🕘 {t(lang, "history")}</button>
               <button onClick={() => goSub("faq")}>❓ {t(lang, "faq")}</button>
             </div>
-            <p className="note" style={{ marginTop: 16 }}>{t(lang, "wipeAllNote")}</p>
-            <button onClick={() => { if (confirm(t(lang, "wipeAllConfirm"))) { try { Object.keys(localStorage).filter((k) => k.startsWith("darkkad_")).forEach((k) => localStorage.removeItem(k)); } catch {} location.reload(); } }}>🗑️ {t(lang, "wipeAll")}</button>
+            <h3>🗑️ {t(lang, "wipeTitle")}</h3>
+            {pin && !unlocked ? (
+              <>
+                <p className="note">{t(lang, "wipeLocked")}</p>
+                <div className="row">
+                  <input type="password" inputMode="numeric" value={pinInput} onChange={(e) => setPinInput(e.target.value)} placeholder="••••" />
+                  <button onClick={() => { if (pinInput === pin) setUnlocked(true); else say("Code faux."); }}>Ouvrir</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="note">{t(lang, "wipeAllNote")}</p>
+                {[
+                  { k: K.accounts, label: t(lang, "myAccounts") },
+                  { k: K.spaces, label: t(lang, "spaces") },
+                  { k: K.history, label: t(lang, "history") },
+                  { k: K.canal, label: t(lang, "canal") },
+                  { k: K.pin, label: t(lang, "pin") },
+                  { k: K.siteToken, label: t(lang, "siteToken") },
+                ].map((c) => (
+                  <label key={c.k} style={{ display: "block", padding: "6px 0" }}>
+                    <input type="checkbox" checked={wipeSel.includes(c.k)} onChange={(e) => setWipeSel((prev) => e.target.checked ? [...prev, c.k] : prev.filter((x) => x !== c.k))} /> {c.label}
+                  </label>
+                ))}
+                <div className="row">
+                  <button onClick={() => { if (wipeSel.length === 0) { say(t(lang, "wipeNone")); return; } if (confirm(t(lang, "wipeSelectConfirm"))) { eraseSelected(wipeSel); setWipeSel([]); say(t(lang, "wipeDone")); } }}>🗑️ {t(lang, "wipeSelect")}</button>
+                  <button onClick={() => { if (confirm(t(lang, "wipeAllConfirm"))) { try { Object.keys(localStorage).filter((k) => k.startsWith("darkkad_")).forEach((k) => localStorage.removeItem(k)); } catch {} location.reload(); } }}>🗑️ {t(lang, "wipeAll")}</button>
+                </div>
+              </>
+            )}
           </section>
         )}
 
