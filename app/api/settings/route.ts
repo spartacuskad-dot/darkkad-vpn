@@ -27,7 +27,7 @@ export async function GET() {
     const rows: any = await withTimeout(
       (async () => {
         await initDb();
-        const q: any = await sql`SELECT channel_name, chat_id FROM telegram_settings WHERE id = 1`;
+        const q: any = await sql`SELECT channel_name, chat_id, dnd, reminder_hour FROM telegram_settings WHERE id = 1`;
         return q.rows;
       })(),
       2000
@@ -36,6 +36,8 @@ export async function GET() {
       ...envReply,
       channelName: rows[0]?.channel_name || envReply.channelName,
       chatId: rows[0]?.chat_id || envReply.chatId,
+      dnd: rows[0]?.dnd === true,
+      reminderHour: rows[0]?.reminder_hour == null ? 9 : Number(rows[0].reminder_hour),
     });
   } catch (e) {
     return NextResponse.json({
@@ -46,15 +48,16 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { channelName, chatId } = await req.json().catch(() => ({}));
+  const { channelName, chatId, dnd, reminderHour } = await req.json().catch(() => ({}));
+  const hour = Math.min(23, Math.max(0, Number(reminderHour ?? 9) || 9));
   if (!hasDb) return NextResponse.json({ ok: true, savedLocally: true, note: "Sans base de données, ces réglages sont gardés dans le navigateur." });
   try {
     await withTimeout(
       (async () => {
         await initDb();
-        await sql`INSERT INTO telegram_settings (id, channel_name, chat_id, updated_at)
-          VALUES (1, ${channelName || ""}, ${chatId || ""}, ${Date.now()})
-          ON CONFLICT (id) DO UPDATE SET channel_name = EXCLUDED.channel_name, chat_id = EXCLUDED.chat_id, updated_at = EXCLUDED.updated_at`;
+        await sql`INSERT INTO telegram_settings (id, channel_name, chat_id, dnd, reminder_hour, updated_at)
+          VALUES (1, ${channelName || ""}, ${chatId || ""}, ${dnd === true}, ${hour}, ${Date.now()})
+          ON CONFLICT (id) DO UPDATE SET channel_name = EXCLUDED.channel_name, chat_id = EXCLUDED.chat_id, dnd = EXCLUDED.dnd, reminder_hour = EXCLUDED.reminder_hour, updated_at = EXCLUDED.updated_at`;
       })(),
       5000
     );

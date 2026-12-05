@@ -110,7 +110,7 @@ export default function Home() {
   const [openMsgs, setOpenMsgs] = useState<Record<number, boolean>>({});
 
   // --- réglages ---
-  const [settings, setSettings] = useState({ channelName: "MesconfigsKad", chatId: "-1005771383158" });
+  const [settings, setSettings] = useState({ channelName: "MesconfigsKad", chatId: "-1005771383158", dnd: false, reminderHour: 9 });
   const [siteToken, setSiteToken] = useState("");
   const [newPin, setNewPin] = useState("");
   const [wipeSel, setWipeSel] = useState<string[]>([]);
@@ -148,7 +148,7 @@ export default function Home() {
     setSources(load(K.sources, [])); setSends(load(K.sends, []));
     setFavServers(load(K.favServers, []));
     setPin(load(K.pin, "")); setSiteToken(load(K.siteToken, ""));
-    setSettings(load(K.settings, { channelName: "MesconfigsKad", chatId: "-1005771383158" }));
+    setSettings(load(K.settings, { channelName: "MesconfigsKad", chatId: "-1005771383158", dnd: false, reminderHour: 9 }));
     setLoaded(true);
   }, []);
 
@@ -833,6 +833,8 @@ export default function Home() {
     lines.push("");
     lines.push("## Réglages Telegram");
     lines.push(`- Canal configuré : ${settings.channelName ? `oui (nom : ${settings.channelName})` : "non"}`);
+    lines.push(`- Ne pas déranger : ${settings.dnd ? "oui (aucun rappel Telegram envoyé)" : "non"}`);
+    lines.push(`- Heure du rappel : ${String(settings.reminderHour ?? 9).padStart(2, "0")}:00 (heure d'Alger)`);
     lines.push(`- Token du bot configuré côté serveur : ${tokenConfigured === null ? "inconnu (le serveur n'a pas répondu)" : tokenConfigured ? "oui" : "non"}`);
     lines.push(`- Bot administrateur du canal : ${botAdmin}`);
     lines.push(`- Jeton du site original saisi : ${siteToken ? "oui (valeur jamais affichée)" : "non"}`);
@@ -1236,7 +1238,7 @@ export default function Home() {
             <div className="row">
               <button onClick={async () => {
                 try {
-                  const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channelName: settings.channelName, chatId: settings.chatId }) });
+                  const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channelName: settings.channelName, chatId: settings.chatId, dnd: settings.dnd, reminderHour: settings.reminderHour }) });
                   const d = await r.json();
                   say(d.ok ? (d.savedLocally ? "Réglages enregistrés dans le navigateur (serveur injoignable)." : "Réglages enregistrés ✓ (serveur + navigateur)") : "Réglages non enregistrés.");
                 } catch { say("Réglages gardés dans le navigateur (serveur injoignable)."); }
@@ -1244,6 +1246,13 @@ export default function Home() {
               <button onClick={testConnection}>{t(lang, "testConn")}</button>
             </div>
             {testResult && <p className="note">{testResult}</p>}
+            <label><input type="checkbox" checked={settings.dnd} onChange={(e) => setSettings((s) => ({ ...s, dnd: e.target.checked }))} style={{ width: "auto", minHeight: "auto", margin: 0 }} /> {t(lang, "dnd")}</label>
+            <p className="note">{t(lang, "dndNote")}</p>
+            <label>{t(lang, "reminderHour")}</label>
+            <select value={settings.reminderHour} onChange={(e) => setSettings((s) => ({ ...s, reminderHour: Number(e.target.value) }))}>
+              {Array.from({ length: 24 }, (_, h) => (<option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>))}
+            </select>
+            <p className="note">{t(lang, "reminderHourNote")}</p>
             <label>{t(lang, "siteToken")}</label>
             <input type="password" value={siteToken} onChange={(e) => setSiteToken(e.target.value)} placeholder="••••••••" />
             <p className="note">{t(lang, "siteTokenHint")}</p>
@@ -1278,7 +1287,7 @@ export default function Home() {
                   const f = e.target.files?.[0]; if (!f) return;
                   try {
                     const d = JSON.parse(await f.text());
-                    if (d.channelName) setSettings((s) => ({ ...s, channelName: d.channelName, chatId: d.chatId || s.chatId }));
+                    if (d.channelName) setSettings((s) => ({ ...s, channelName: d.channelName, chatId: d.chatId || s.chatId, dnd: d.dnd === true, reminderHour: d.reminderHour == null ? s.reminderHour : Number(d.reminderHour) }));
                     if (Array.isArray(d.sources)) setSources((prev) => [...prev, ...d.sources.filter((ns: any) => !prev.some((p) => p.chatId === ns.chatId)).map((ns: any) => ({ id: uid(), name: ns.name, chatId: ns.chatId, isDefault: false, enabled: true, createdAt: Date.now() }))]);
                     if (Array.isArray(d.spaces)) setSpaces((prev) => [...prev, ...d.spaces.filter((n: string) => !prev.some((p) => p.name === n)).map((n: string) => ({ id: uid(), name: n, createdAt: Date.now() }))]);
                     say("Réglages restaurés ✓ (le token du bot n'est pas dans le fichier, il reste celui de Vercel).");

@@ -118,4 +118,9 @@ export async function initDb(): Promise<void> {
   for (const stmt of TABLES) {
     await withTimeout(pool.query(stmt));
   }
+  // Migration : « Ne pas déranger » (rappels Telegram) — la table existe
+  // déjà en production, CREATE TABLE IF NOT EXISTS ne l'ajouterait pas.
+  await withTimeout(pool.query("ALTER TABLE telegram_settings ADD COLUMN IF NOT EXISTS dnd BOOLEAN DEFAULT FALSE"));
+  // Migration : heure du rappel réglable (heure d'Alger, 0-23).
+  await withTimeout(pool.query("ALTER TABLE telegram_settings ADD COLUMN IF NOT EXISTS reminder_hour INT DEFAULT 9"));
 }

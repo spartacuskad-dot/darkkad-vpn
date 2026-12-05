@@ -18,6 +18,19 @@ export async function GET(req: NextRequest) {
   if (!token) return NextResponse.json({ ok: false, error: "TELEGRAM_BOT_TOKEN absent." });
   await initDb();
   const chatId = normalizeChatId(process.env.TELEGRAM_CHAT_ID || "");
+  // Réglages des rappels : « Ne pas déranger » et heure choisie (heure
+  // d'Alger). Le cron tourne toutes les heures (vercel.json) et n'envoie
+  // que pendant l'heure choisie. Si « Ne pas déranger » est activé, aucun
+  // rappel n'est envoyé (le rappel du jour est simplement sauté).
+  const prefRows: any = await sql`SELECT dnd, reminder_hour FROM telegram_settings WHERE id = 1`;
+  if (prefRows.rows[0]?.dnd === true) {
+    return NextResponse.json({ ok: true, dnd: true, checked: 0, due3: 0, due1: 0, sent: 0 });
+  }
+  const reminderHour = prefRows.rows[0]?.reminder_hour == null ? 9 : Number(prefRows.rows[0].reminder_hour);
+  const algiersHour = Number(new Date().toLocaleString("en-US", { timeZone: "Africa/Algiers", hour: "numeric", hourCycle: "h23" }));
+  if (algiersHour !== reminderHour) {
+    return NextResponse.json({ ok: true, skipped: true, hour: algiersHour, reminderHour, checked: 0, due3: 0, due1: 0, sent: 0 });
+  }
   const q = await sql`SELECT * FROM saved_accounts WHERE archived = FALSE`;
   const rows = q.rows;
   let due3 = 0, due1 = 0, sent = 0;
