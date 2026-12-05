@@ -23,20 +23,25 @@ export interface ApiCatalog {
   ok: boolean; sites: ApiSite[];
   sshs8_regions?: { slug: string; label: string }[];
   v2nodes_countries?: { label: string; code: string }[];
-  vpnkeep_protocols?: string[];
-  vpnkeep_servers?: Record<string, ApiServer[]>;
+  // VPNKeep : les protocoles peuvent être des chaînes ou des objets {slug, label},
+  // et les serveurs un dictionnaire {protocole: [...]} ou une liste (script officiel).
+  vpnkeep_protocols?: (string | { slug: string; label?: string })[];
+  vpnkeep_servers?: Record<string, ApiServer[]> | ApiServer[];
   error?: string;
 }
-export interface ApiCountry { slug: string; code: string; name: string; ar_name?: string; label: string; url?: string }
+// Pays du site original : certains n'ont ni « slug » ni « code », seulement un nom.
+// Tous les champs sont donc optionnels (le code utilise slug → code → nom).
+export interface ApiCountry { slug?: string; code?: string; name?: string; ar_name?: string; label?: string; url?: string }
 export interface ApiServer {
-  name: string; slug: string; url?: string; host: string;
-  online?: boolean; full?: boolean; slots?: number; accounts?: number;
-  ping?: number; validity?: string | number; ports?: Record<string, number>;
+  name?: string; slug?: string; url?: string; host?: string; label?: string; protocol?: string;
+  online?: boolean; full?: boolean; slots?: number | string; accounts?: number | string;
+  ping?: number | string; validity?: string | number; ports?: Record<string, number> | string;
 }
 export interface ApiCreateResult {
   success?: boolean; message?: string;
-  details?: Record<string, unknown> | [string, unknown][];
-  payloads?: string[]; configs?: string[];
+  details?: Record<string, unknown> | [string, unknown][] | Record<string, unknown>[];
+  // Les « payloads » peuvent être des chaînes, des paires [libellé, valeur] ou des objets {value}.
+  payloads?: unknown[]; configs?: string[];
   silent_failure?: boolean; node_down?: boolean;
 }
 export interface ApiCreateResponse { ok: boolean; result?: ApiCreateResult; site_name?: string; error?: string }

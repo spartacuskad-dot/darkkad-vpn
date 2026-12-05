@@ -80,7 +80,7 @@ export default function Home() {
   const [apiSni, setApiSni] = useState("");
   const [apiVkProtocol, setApiVkProtocol] = useState("");
   const apiSiteObj = apiCatalog?.sites.find((s) => s.key === apiSite);
-  const apiCountryObj = apiCountries.find((c) => (c.slug || c.code) === apiCountry);
+  const apiCountryObj = apiCountries.find((c) => countryKey(c) === apiCountry);
   const apiServerObj = apiServers[apiServerIdx];
 
   // --- mes comptes ---
@@ -251,6 +251,15 @@ export default function Home() {
     if (d.error && d.error !== "upstream") return d.error;
     return t(lang, "realCatalogError");
   }
+  // Pays du site original : certains n'ont ni « slug » ni « code », seulement un nom.
+  // Le script officiel utilise slug → code → nom : on fait pareil, sinon la liste
+  // des serveurs reste vide (« paramètres manquants ») et l'option affiche « (undefined) ».
+  function countryKey(c: ApiCountry): string { return c.slug || c.code || c.name || c.label || c.ar_name || ""; }
+  function countryLabel(c: ApiCountry): string {
+    const label = c.ar_name || c.label || c.name || c.slug || c.code || "?";
+    const key = countryKey(c);
+    return key && key !== label ? `${label} (${key})` : label;
+  }
   // VPNKeep : un protocole peut être une chaîne ("vless") ou un objet {slug, label}.
   function vkProtoSlug(p: string | { slug: string; label?: string }): string { return typeof p === "string" ? p : p.slug; }
   function vkProtoLabel(p: string | { slug: string; label?: string }): string { return typeof p === "string" ? p : (p.label || p.slug); }
@@ -323,7 +332,7 @@ export default function Home() {
           setApiCountries(list);
           if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
           const c0 = list[0];
-          if (c0) { setApiCountry(c0.slug || c0.code); loadApiServers(first.key, first.services[0]?.slug || "", c0); }
+          if (c0) { setApiCountry(countryKey(c0)); loadApiServers(first.key, first.services[0]?.slug || "", c0); }
         } else {
           loadApiCountries(first.key, first.services[0]?.slug || "", first.key === "sshs8" ? regions[0]?.slug : undefined);
         }
@@ -338,7 +347,7 @@ export default function Home() {
       setApiCountries(list); setApiServers([]); setApiCountry(""); setApiServerIdx(0);
       if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
       const first = list[0];
-      if (first) { setApiCountry(first.slug || first.code); loadApiServers(siteKey, service, first); }
+      if (first) { setApiCountry(countryKey(first)); loadApiServers(siteKey, service, first); }
       return;
     }
     setApiListBusy(true); setApiCountries([]); setApiServers([]); setApiCountry(""); setApiServerIdx(0);
@@ -351,15 +360,17 @@ export default function Home() {
         setApiCountries(list);
         if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
         const first = list[0];
-        if (first) { setApiCountry(first.slug || first.code); loadApiServers(siteKey, service, first); }
+        if (first) { setApiCountry(countryKey(first)); loadApiServers(siteKey, service, first); }
       }
     } catch { setApiMsg(t(lang, "siteTokenUnknown")); }
     setApiListBusy(false);
   }
   async function loadApiServers(siteKey: string, service: string, country: ApiCountry) {
     setApiListBusy(true); setApiServers([]); setApiServerIdx(0);
+    // Comme le script officiel : slug → code → nom (certains pays n'ont que le nom).
+    const countryVal = siteKey === "v2nodes" ? (country.code || country.slug || country.name || "") : (country.slug || country.code || country.name || "");
+    if (!countryVal) { setApiListBusy(false); setApiMsg(t(lang, "realNoCountryId")); logError("Serveurs du site original : pays sans identifiant."); return; }
     try {
-      const countryVal = siteKey === "v2nodes" ? country.code : country.slug;
       const res = await fetch("/api/site/servers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: siteToken, site: siteKey, service, country: countryVal, ...(country.url ? { country_url: country.url } : {}) }) });
       const d = await res.json();
       if (!d.ok || !Array.isArray(d.servers)) { setApiMsg(apiErrorText(d)); logError(`Serveurs du site original : ${d.error || "échec"}`); }
@@ -390,7 +401,7 @@ export default function Home() {
       setApiCountries(list);
       if (list.length === 0) setApiMsg(t(lang, "realNoCountry"));
       const c0 = list[0];
-      if (c0) { setApiCountry(c0.slug || c0.code); loadApiServers(key, svc, c0); }
+      if (c0) { setApiCountry(countryKey(c0)); loadApiServers(key, svc, c0); }
     } else {
       const regions = apiCatalog?.sshs8_regions || [];
       const region = key === "sshs8" ? (regions[0]?.slug || "") : undefined;
@@ -404,7 +415,7 @@ export default function Home() {
   }
   function pickApiCountry(slugOrCode: string) {
     setApiCountry(slugOrCode); setApiMsg("");
-    const c = apiCountries.find((x) => (x.slug || x.code) === slugOrCode);
+    const c = apiCountries.find((x) => countryKey(x) === slugOrCode);
     if (c) loadApiServers(apiSite, apiService, c);
   }
   function pickApiVkProtocol(proto: string) {
@@ -442,8 +453,8 @@ export default function Home() {
         const countryVal = isVk
           ? (srv.slug || srv.name)
           : apiSite === "v2nodes"
-            ? (apiCountryObj?.code || apiCountry)
-            : (apiCountryObj?.slug || apiCountry);
+            ? (apiCountryObj?.code || apiCountryObj?.slug || apiCountryObj?.name || apiCountry)
+            : (apiCountryObj?.slug || apiCountryObj?.code || apiCountryObj?.name || apiCountry);
         const payload: Record<string, unknown> = {
           token: siteToken,
           site: apiSite,
@@ -694,7 +705,7 @@ export default function Home() {
     lines.push(`- Créer — « Créer le compte » : ${btnState(true, servers.length > 0)}`);
     lines.push(`- Créer — Mode : ${realMode ? "réel (API)" : "local (test)"} — boutons « ✓ Compte réel (API) » / « Compte local (test) » : visibles, activés`);
     lines.push(`- Créer (réel) — Catalogue : ${apiCatalog ? `chargé (${apiCatalog.sites.length} fournisseurs)` : "non chargé"}${apiCatalogError ? ` — erreur : ${apiCatalogError}` : ""}`);
-    lines.push(`- Créer (réel) — Fournisseur : ${apiSite || "—"} — Service : ${apiService || "—"} — Région : ${apiRegion || "—"} — Pays : ${apiCountry || "—"} (${apiCountries.length} chargé(s)) — Serveur : ${apiServerObj ? (apiServerObj.name || apiServerObj.host || apiServerObj.slug || "?") : "aucun"} (${apiServers.length} chargé(s))`);
+    lines.push(`- Créer (réel) — Fournisseur : ${apiSite || "—"} — Service : ${apiService || "—"} — Région : ${apiRegion || "—"} — Pays : ${apiCountryObj ? countryLabel(apiCountryObj) : (apiCountry || "—")} (${apiCountries.length} chargé(s)) — Serveur : ${apiServerObj ? (apiServerObj.name || apiServerObj.host || apiServerObj.slug || "?") : "aucun"} (${apiServers.length} chargé(s))`);
     lines.push(`- Créer (réel) — « Créer le vrai compte » : ${btnState(true, !!apiServerObj && !apiBusy && !apiListBusy)} — identifiants auto : ${apiAutoCreds ? "oui" : "non"} — SNI : ${apiSni ? "saisi" : "vide"}`);
     lines.push(`- Créer (réel) — Dernier message de l'API : ${apiMsg || apiCatalogError || "aucun"}`);
     lines.push(`- Mes comptes — Recherche : ${btnState(true, true)} — texte : ${accSearch ? "« " + accSearch + " »" : "vide"}`);
@@ -723,7 +734,7 @@ export default function Home() {
     lines.push(`- Comptes sauvegardés : ${accounts.length} (favoris : ${accounts.filter((a) => a.favorite).length}, testés : ${accounts.filter((a) => a.tested).length}, bientôt expirés : ${expiring.length}, expirés : ${accounts.filter((a) => a.expiresAt <= Date.now()).length}, archivés : ${accounts.filter((a) => a.archived).length})`);
     lines.push(`- Comptes réels (API du site original) : ${accounts.filter((a) => a.real).length} / ${accounts.length} — mode de création : ${realMode ? "réel (API)" : "local (test)"}`);
     lines.push(`- Catalogue du site original : ${apiCatalog ? `chargé (${apiCatalog.sites.length} fournisseurs)` : "non chargé"} — pays chargés : ${apiCountries.length} — serveurs chargés : ${apiServers.length}`);
-    lines.push(`- Choix réel actuel : fournisseur ${apiSite || "—"} / service ${apiService || "—"} / pays ${apiCountry || "—"} / serveur n° ${apiServerIdx}`);
+    lines.push(`- Choix réel actuel : fournisseur ${apiSite || "—"} / service ${apiService || "—"} / pays ${apiCountryObj ? countryLabel(apiCountryObj) : (apiCountry || "—")} / serveur n° ${apiServerIdx}`);
     lines.push(`- Dernier message de l'API du site : ${apiMsg || apiCatalogError || "aucun"}`);
     lines.push(`- Espaces personnalisés : ${spaces.length}${spaces.length ? " (" + spaces.map((s) => s.name).join(", ") + ")" : ""}`);
     lines.push(`- Messages du Canal : ${canal.length} (non lus : ${unreadCount})`);
@@ -863,7 +874,7 @@ export default function Home() {
                         <p className="field-label">{t(lang, "country")}</p>
                         <div className="select-wrap">
                           <select className="field" value={apiCountry} disabled={apiListBusy || apiCountries.length === 0} onChange={(e) => pickApiCountry(e.target.value)}>
-                            {apiCountries.map((c) => <option key={c.slug || c.code} value={c.slug || c.code}>{c.name && c.label && c.name !== c.label ? `${c.name} — ${c.label} (${c.code})` : `${c.label || c.name} (${c.code})`}</option>)}
+                            {apiCountries.map((c) => <option key={countryKey(c)} value={countryKey(c)}>{countryLabel(c)}</option>)}
                           </select>
                         </div>
                       </>
